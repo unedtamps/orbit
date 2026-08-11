@@ -4,49 +4,14 @@ import (
 	"html/template"
 	"log"
 	"net/http"
-	"regexp"
 	"sort"
 	"strings"
-	"unicode"
 
 	"github.com/unedtamps/orbit/internal/fetcher"
+	"github.com/unedtamps/orbit/internal/filter"
 
 	jackett "github.com/webtor-io/go-jackett"
-	"golang.org/x/text/transform"
-	"golang.org/x/text/unicode/norm"
 )
-
-var multiHyphen = regexp.MustCompile(`-{2,}`)
-
-var stripCombining = transform.Chain(
-	norm.NFD,
-	transform.RemoveFunc(func(r rune) bool {
-		return unicode.Is(unicode.Mn, r)
-	}),
-	norm.NFC,
-)
-
-func normalizeUnicode(s string) string {
-	result, _, _ := transform.String(stripCombining, strings.ToLower(s))
-	return result
-}
-
-func slugify(s string) string {
-	s = normalizeUnicode(s)
-	s = strings.ReplaceAll(s, "ß", "ss")
-	s = strings.Map(func(r rune) rune {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' {
-			return r
-		}
-		if r == ' ' || r == '_' {
-			return '-'
-		}
-		return -1
-	}, s)
-	s = multiHyphen.ReplaceAllString(s, "-")
-	s = strings.Trim(s, "-")
-	return s
-}
 
 func dedupe(a, b []jackett.Result) []jackett.Result {
 	seen := make(map[string]int, len(a))
@@ -97,7 +62,7 @@ func (h *MagnetHandler) GetMovieMagnets(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	query := slugify(title)
+	query := filter.Slugify(title)
 	if year != "" && len(year) >= 4 {
 		query = query + "-" + year[:4]
 	}
@@ -109,6 +74,12 @@ func (h *MagnetHandler) GetMovieMagnets(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+
+	yearFilter := ""
+	if year != "" && len(year) >= 4 {
+		yearFilter = year[:4]
+	}
+	results = filter.FilterMovieResults(results, title, yearFilter)
 
 	h.writeResults(w, results)
 }
@@ -125,7 +96,7 @@ func (h *MagnetHandler) GetEpisodeMagnets(w http.ResponseWriter, r *http.Request
 
 	ctx := r.Context()
 
-	query1 := slugify(showName) + "-s" + season + "e" + episode
+	query1 := filter.Slugify(showName) + "-s" + season + "e" + episode
 	log.Printf("Magnet search (slug): %q", query1)
 	results1, err := h.fetcher.Search(ctx, query1)
 	if err != nil {
@@ -133,16 +104,18 @@ func (h *MagnetHandler) GetEpisodeMagnets(w http.ResponseWriter, r *http.Request
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	results1 = filter.FilterEpisodeResults(results1, showName, season, episode)
 
 	var results []jackett.Result
 	if episodeTitle != "" {
-		query2 := slugify(showName) + "-" + slugify(episodeTitle)
+		query2 := filter.Slugify(showName) + "-" + filter.Slugify(episodeTitle)
 		log.Printf("Magnet search (title): %q", query2)
 		results2, err := h.fetcher.Search(ctx, query2)
 		if err != nil {
 			log.Printf("Magnet search error (title query): %v", err)
 			results = results1
 		} else {
+			results2 = filter.FilterEpisodeResults(results2, showName, season, episode)
 			results = dedupe(results1, results2)
 			sort.Slice(results, func(i, j int) bool {
 				if results[i].Seeders != results[j].Seeders {
