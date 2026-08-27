@@ -1,5 +1,81 @@
 basePath: /
 definitions:
+  handler.StremioManifest:
+    properties:
+      behaviorHints:
+        $ref: '#/definitions/handler.stremioBehaviorHints'
+      catalogs:
+        items:
+          $ref: '#/definitions/handler.stremioCatalog'
+        type: array
+      description:
+        type: string
+      id:
+        type: string
+      idPrefixes:
+        items:
+          type: string
+        type: array
+      name:
+        type: string
+      resources:
+        items:
+          type: string
+        type: array
+      types:
+        items:
+          type: string
+        type: array
+      version:
+        type: string
+    type: object
+  handler.StremioStream:
+    properties:
+      behaviorHints:
+        $ref: '#/definitions/handler.stremioStreamHints'
+      fileIdx:
+        type: integer
+      infoHash:
+        type: string
+      name:
+        type: string
+      sources:
+        items:
+          type: string
+        type: array
+      title:
+        type: string
+      url:
+        type: string
+    type: object
+  handler.StremioStreamsResponse:
+    properties:
+      streams:
+        items:
+          $ref: '#/definitions/handler.StremioStream'
+        type: array
+    type: object
+  handler.stremioBehaviorHints:
+    properties:
+      configurable:
+        type: boolean
+      configurationRequired:
+        type: boolean
+    type: object
+  handler.stremioCatalog:
+    properties:
+      id:
+        type: string
+      name:
+        type: string
+      type:
+        type: string
+    type: object
+  handler.stremioStreamHints:
+    properties:
+      bingeGroup:
+        type: string
+    type: object
   jackett.Result:
     properties:
       album:
@@ -51,7 +127,7 @@ definitions:
       minimum_ratio:
         type: number
       minimum_seed_time:
-        type: integer
+        $ref: '#/definitions/time.Duration'
       pages:
         type: integer
       peers:
@@ -97,6 +173,43 @@ definitions:
       upload_volume_factor:
         type: number
     type: object
+  time.Duration:
+    enum:
+    - -9223372036854775808
+    - 9223372036854775807
+    - 1
+    - 1000
+    - 1000000
+    - 1000000000
+    - 60000000000
+    - 3600000000000
+    - -9223372036854775808
+    - 9223372036854775807
+    - 1
+    - 1000
+    - 1000000
+    - 1000000000
+    - 60000000000
+    - 3600000000000
+    format: int64
+    type: integer
+    x-enum-varnames:
+    - minDuration
+    - maxDuration
+    - Nanosecond
+    - Microsecond
+    - Millisecond
+    - Second
+    - Minute
+    - Hour
+    - minDuration
+    - maxDuration
+    - Nanosecond
+    - Microsecond
+    - Millisecond
+    - Second
+    - Minute
+    - Hour
 info:
   contact:
     name: API Support
@@ -109,6 +222,64 @@ info:
   title: OrbitSearch API
   version: "1.0"
 paths:
+  /api/magnet/movies:
+    get:
+      description: 'Dev endpoint with title/year directly, same filter as Stremio,
+        returns {streams:[]} to test full magnet. Example: /api/magnet/movies?title=Fight%20Club&year=1999'
+      parameters:
+      - description: Movie title
+        in: query
+        name: title
+        required: true
+        type: string
+      - description: Release year (YYYY)
+        in: query
+        name: year
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.StremioStreamsResponse'
+      summary: Dev magnet movies (Stremio format)
+      tags:
+      - magnet
+  /api/magnet/tv:
+    get:
+      description: Dev endpoint with show name/season/episode directly, same filter,
+        returns {streams:[]} to test full magnet vs url.
+      parameters:
+      - description: Show name
+        in: query
+        name: name
+        required: true
+        type: string
+      - description: Season (01)
+        in: query
+        name: season
+        required: true
+        type: string
+      - description: Episode (01)
+        in: query
+        name: episode
+        required: true
+        type: string
+      - description: Episode title
+        in: query
+        name: title
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.StremioStreamsResponse'
+      summary: Dev magnet TV (Stremio format)
+      tags:
+      - magnet
   /api/movies/search/{query}:
     get:
       description: Get Movies (JSON API)
@@ -151,4 +322,76 @@ paths:
       summary: Get TV Series
       tags:
       - tv
+  /stremio/manifest.json:
+    get:
+      description: Stremio addon manifest for Orbit - install via http://host:port/stremio/manifest.json
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.StremioManifest'
+      summary: Stremio addon manifest
+      tags:
+      - stremio
+  /stremio/stream/movie/{id}:
+    get:
+      description: 'Get Stremio streams for movie by IMDb ID. Resolves via TMDB find,
+        searches Jackett with Orbit filtering, returns infoHash (magnet) or url (torrent
+        file) streams. Use to test full magnet: check streams[].infoHash vs streams[].url'
+      parameters:
+      - description: IMDb ID (e.g. tt0137523 for Fight Club)
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.StremioStreamsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Stremio movie streams (magnet)
+      tags:
+      - stremio
+  /stremio/stream/series/{id}:
+    get:
+      description: Get Stremio streams for series by IMDb ID:season:episode. Returns
+        filtered streams, check full magnet via infoHash presence.
+      parameters:
+      - description: IMDb ID with season:episode (e.g. tt9813792:1:1 for From S01E01)
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.StremioStreamsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Stremio series streams (magnet)
+      tags:
+      - stremio
 swagger: "2.0"

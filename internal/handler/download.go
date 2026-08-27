@@ -56,7 +56,7 @@ func (h *Handler) DownloadProxy(w http.ResponseWriter, r *http.Request) {
 	req.Header.Set("Accept-Language", r.Header.Get("Accept-Language"))
 
 	client := &http.Client{
-		Timeout: 30 * time.Second,
+		Timeout: 60 * time.Second,
 	}
 
 	resp, err := client.Do(req)
@@ -120,6 +120,19 @@ func (h *Handler) ResolveLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if cached, ok := getCachedMagnet(proxyURL); ok {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]string{"url": cached})
+		return
+	}
+
+	if decoded := tryDecodeMagnetFromPath(path); decoded != "" {
+		setCachedMagnet(proxyURL, decoded)
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]string{"url": decoded})
+		return
+	}
+
 	jackettURL := fmt.Sprintf(
 		"%s/dl/%s/?jackett_apikey=%s&path=%s",
 		h.fetcher.APIURL(),
@@ -135,7 +148,7 @@ func (h *Handler) ResolveLink(w http.ResponseWriter, r *http.Request) {
 
 	var finalURL string
 	client := &http.Client{
-		Timeout: 30 * time.Second,
+		Timeout: 60 * time.Second,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) > 0 {
 				finalURL = req.URL.String()
@@ -160,6 +173,9 @@ func (h *Handler) ResolveLink(w http.ResponseWriter, r *http.Request) {
 
 	if finalURL != "" {
 		log.Printf("Resolve link: resolved to %s", finalURL)
+		if strings.HasPrefix(strings.ToLower(finalURL), "magnet:?") {
+			setCachedMagnet(proxyURL, finalURL)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]string{"url": finalURL})
 		return
@@ -167,6 +183,9 @@ func (h *Handler) ResolveLink(w http.ResponseWriter, r *http.Request) {
 
 	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
 		if loc := resp.Header.Get("Location"); loc != "" {
+			if strings.HasPrefix(strings.ToLower(loc), "magnet:?") {
+				setCachedMagnet(proxyURL, loc)
+			}
 			w.Header().Set("Content-Type", "application/json")
 			json.NewEncoder(w).Encode(map[string]string{"url": loc})
 			return
@@ -175,5 +194,5 @@ func (h *Handler) ResolveLink(w http.ResponseWriter, r *http.Request) {
 
 	log.Printf("Resolve link: no redirect found, status %d", resp.StatusCode)
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"url": jackettURL})
+	json.NewEncoder(w).Encode(map[string]string{"url": proxyURL})
 }

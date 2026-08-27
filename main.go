@@ -50,6 +50,7 @@ func main() {
 	h := handler.New(f, tmdbClient, tmpl)
 	tmdbH := handler.NewTMDBHandler(tmdbClient)
 	magnetH := handler.NewMagnetHandler(f, tmpl)
+	stremioH := handler.NewStremioHandler(f, tmdbClient, cfg.HostURL)
 
 	r := chi.NewRouter()
 	r.Use(cors.Handler(cors.Options{
@@ -87,6 +88,12 @@ func main() {
 	r.Get("/api/tv/search/{query}", h.GetTV)
 	r.Get("/dl/{tracker}", h.DownloadProxy)
 	r.Get("/api/resolve-link", h.ResolveLink)
+
+	r.Get("/api/magnet/movies", stremioH.MagnetMoviesJSON)
+	r.Get("/api/magnet/tv", stremioH.MagnetTVJSON)
+	r.Get("/stremio/manifest.json", stremioH.Manifest)
+	r.Get("/stremio/stream/movie/{id}", stremioH.StreamMovie)
+	r.Get("/stremio/stream/series/{id}", stremioH.StreamSeries)
 
 	r.Get("/apidocs/*", httpSwagger.Handler(
 		httpSwagger.URL(fmt.Sprintf("%s/apidocs/doc.json", cfg.HostURL)),

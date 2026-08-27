@@ -23,12 +23,11 @@
             <div class="magnet-actions">
                 {{if .MagnetURI}}
                 <button class="orbit-btn-primary magnetic copy-magnet-btn" onclick="copyMagnetLink('{{safeURL .MagnetURI}}', this)">
-                    <i class="fas fa-magnet"></i> 1
+                    <i class="fas fa-copy"></i> Copy
                 </button>
-                {{end}}
-                {{if .Link}}
+                {{else if .Link}}
                 <button class="orbit-btn-primary copy-magnet-btn" onclick="copyMagnetLink('{{safeURL .Link}}', this)">
-                    <i class="fas fa-magnet"></i> 2
+                    <i class="fas fa-copy"></i> Copy
                 </button>
                 {{end}}
             </div>
@@ -37,30 +36,81 @@
     </div>
     <script>
     function copyMagnetLink(url, btn) {
+        function fallbackCopy(text, btn, originalHTML) {
+            var ta = document.createElement('textarea');
+            ta.value = text;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed';
+            ta.style.top = '0';
+            ta.style.left = '0';
+            ta.style.width = '2em';
+            ta.style.height = '2em';
+            ta.style.padding = '0';
+            ta.style.border = 'none';
+            ta.style.outline = 'none';
+            ta.style.boxShadow = 'none';
+            ta.style.background = 'transparent';
+            document.body.appendChild(ta);
+            ta.focus();
+            ta.select();
+            var copied = false;
+            try { copied = document.execCommand('copy'); } catch(e) {}
+            document.body.removeChild(ta);
+            if (copied) {
+                showCopied(btn, originalHTML);
+            } else {
+                btn.dataset.magnet = text;
+                btn.innerHTML = '<i class="fas fa-exclamation"></i> Tap again to copy';
+                btn.disabled = false;
+            }
+        }
+        function doCopy(text, btn, originalHTML) {
+            // Always store for second click
+            btn.dataset.magnet = text;
+            if (navigator.clipboard && window.isSecureContext) {
+                navigator.clipboard.writeText(text).then(function() {
+                    showCopied(btn, originalHTML);
+                }).catch(function() {
+                    fallbackCopy(text, btn, originalHTML);
+                });
+            } else {
+                fallbackCopy(text, btn, originalHTML);
+            }
+        }
         if (url.startsWith('magnet:')) {
-            navigator.clipboard.writeText(url).then(function() {
-                showCopied(btn);
-            });
+            doCopy(url, btn);
         } else if (url.startsWith('/dl/')) {
+            if (btn.dataset.magnet) {
+                doCopy(btn.dataset.magnet, btn);
+                return;
+            }
             btn.disabled = true;
             var originalHTML = btn.innerHTML;
             btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Resolving...';
-            fetch('/api/resolve-link?url=' + encodeURIComponent(url))
-                .then(function(resp) { return resp.json(); })
+            var controller = new AbortController();
+            var timeout = setTimeout(function() { controller.abort(); }, 60000);
+            fetch('/api/resolve-link?url=' + encodeURIComponent(url), {signal: controller.signal})
+                .then(function(resp) { clearTimeout(timeout); return resp.json(); })
                 .then(function(data) {
                     if (data.url) {
-                        navigator.clipboard.writeText(data.url).then(function() {
-                            showCopied(btn, originalHTML);
-                        });
+                        // Store for next click and try to copy now (may need second click if activation expired)
+                        btn.dataset.magnet = data.url;
+                        doCopy(data.url, btn, originalHTML);
+                    } else if (data.error) {
+                        console.error('Resolve error:', data.error);
+                        btn.innerHTML = '<i class="fas fa-exclamation"></i> Failed';
+                        setTimeout(function(){ btn.innerHTML = originalHTML; btn.disabled = false; }, 2000);
                     } else {
                         btn.innerHTML = originalHTML;
                         btn.disabled = false;
                     }
                 })
                 .catch(function(e) {
+                    clearTimeout(timeout);
                     console.error('Resolve failed:', e);
-                    btn.innerHTML = originalHTML;
-                    btn.disabled = false;
+                    var msg = e.name === 'AbortError' ? '<i class="fas fa-clock"></i> Timeout' : '<i class="fas fa-exclamation"></i> Failed';
+                    btn.innerHTML = msg;
+                    setTimeout(function(){ btn.innerHTML = originalHTML; btn.disabled = false; }, 2000);
                 });
         }
     }

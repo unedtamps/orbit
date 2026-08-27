@@ -27,6 +27,7 @@ func LoadTemplates(glob string) *template.Template {
 		"safeURL": func(u string) template.URL {
 			return template.URL(u)
 		},
+		"hasPrefix": strings.HasPrefix,
 		"lower": strings.ToLower,
 		"json": func(v interface{}) string {
 			b, _ := json.Marshal(v)

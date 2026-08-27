@@ -16,6 +16,90 @@
     },
     "basePath": "/",
     "paths": {
+        "/api/magnet/movies": {
+            "get": {
+                "description": "Dev endpoint with title/year directly, same filter as Stremio, returns {streams:[]} to test full magnet. Example: /api/magnet/movies?title=Fight%20Club\u0026year=1999",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "magnet"
+                ],
+                "summary": "Dev magnet movies (Stremio format)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Movie title",
+                        "name": "title",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Release year (YYYY)",
+                        "name": "year",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.StremioStreamsResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/magnet/tv": {
+            "get": {
+                "description": "Dev endpoint with show name/season/episode directly, same filter, returns {streams:[]} to test full magnet vs url.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "magnet"
+                ],
+                "summary": "Dev magnet TV (Stremio format)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Show name",
+                        "name": "name",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Season (01)",
+                        "name": "season",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Episode (01)",
+                        "name": "episode",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Episode title",
+                        "name": "title",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.StremioStreamsResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/movies/search/{query}": {
             "get": {
                 "description": "Get Movies (JSON API)",
@@ -79,9 +163,231 @@
                     }
                 }
             }
+        },
+        "/stremio/manifest.json": {
+            "get": {
+                "description": "Stremio addon manifest for Orbit - install via http://host:port/stremio/manifest.json",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "stremio"
+                ],
+                "summary": "Stremio addon manifest",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.StremioManifest"
+                        }
+                    }
+                }
+            }
+        },
+        "/stremio/stream/movie/{id}": {
+            "get": {
+                "description": "Get Stremio streams for movie by IMDb ID. Resolves via TMDB find, searches Jackett with Orbit filtering, returns infoHash (magnet) or url (torrent file) streams. Use to test full magnet: check streams[].infoHash vs streams[].url",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "stremio"
+                ],
+                "summary": "Stremio movie streams (magnet)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "IMDb ID (e.g. tt0137523 for Fight Club)",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.StremioStreamsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/stremio/stream/series/{id}": {
+            "get": {
+                "description": "Get Stremio streams for series by IMDb ID:season:episode. Returns filtered streams, check full magnet via infoHash presence.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "stremio"
+                ],
+                "summary": "Stremio series streams (magnet)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "IMDb ID with season:episode (e.g. tt9813792:1:1 for From S01E01)",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.StremioStreamsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
+        "handler.StremioManifest": {
+            "type": "object",
+            "properties": {
+                "behaviorHints": {
+                    "$ref": "#/definitions/handler.stremioBehaviorHints"
+                },
+                "catalogs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handler.stremioCatalog"
+                    }
+                },
+                "description": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "idPrefixes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                },
+                "resources": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "types": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.StremioStream": {
+            "type": "object",
+            "properties": {
+                "behaviorHints": {
+                    "$ref": "#/definitions/handler.stremioStreamHints"
+                },
+                "fileIdx": {
+                    "type": "integer"
+                },
+                "infoHash": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "title": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.StremioStreamsResponse": {
+            "type": "object",
+            "properties": {
+                "streams": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handler.StremioStream"
+                    }
+                }
+            }
+        },
+        "handler.stremioBehaviorHints": {
+            "type": "object",
+            "properties": {
+                "configurable": {
+                    "type": "boolean"
+                },
+                "configurationRequired": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "handler.stremioCatalog": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.stremioStreamHints": {
+            "type": "object",
+            "properties": {
+                "bingeGroup": {
+                    "type": "string"
+                }
+            }
+        },
         "jackett.Result": {
             "type": "object",
             "properties": {
@@ -158,7 +464,7 @@
                     "type": "number"
                 },
                 "minimum_seed_time": {
-                    "type": "integer"
+                    "$ref": "#/definitions/time.Duration"
                 },
                 "pages": {
                     "type": "integer"
@@ -227,6 +533,46 @@
                     "type": "number"
                 }
             }
+        },
+        "time.Duration": {
+            "type": "integer",
+            "format": "int64",
+            "enum": [
+                -9223372036854775808,
+                9223372036854775807,
+                1,
+                1000,
+                1000000,
+                1000000000,
+                60000000000,
+                3600000000000,
+                -9223372036854775808,
+                9223372036854775807,
+                1,
+                1000,
+                1000000,
+                1000000000,
+                60000000000,
+                3600000000000
+            ],
+            "x-enum-varnames": [
+                "minDuration",
+                "maxDuration",
+                "Nanosecond",
+                "Microsecond",
+                "Millisecond",
+                "Second",
+                "Minute",
+                "Hour",
+                "minDuration",
+                "maxDuration",
+                "Nanosecond",
+                "Microsecond",
+                "Millisecond",
+                "Second",
+                "Minute",
+                "Hour"
+            ]
         }
     }
 }
