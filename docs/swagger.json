@@ -16,188 +16,20 @@
     },
     "basePath": "/",
     "paths": {
-        "/api/magnet/movies": {
+        "/api/movie/{id}": {
             "get": {
-                "description": "Dev endpoint with title/year directly, same filter as Stremio, returns {streams:[]} to test full magnet. Example: /api/magnet/movies?title=Fight%20Club\u0026year=1999",
+                "description": "Fetch detailed movie metadata (including IMDb ID, credits, and reviews) from TMDB by movie ID.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
-                    "magnet"
+                    "tmdb"
                 ],
-                "summary": "Dev magnet movies (Stremio format)",
+                "summary": "Get Movie by TMDB ID",
                 "parameters": [
                     {
-                        "type": "string",
-                        "description": "Movie title",
-                        "name": "title",
-                        "in": "query",
-                        "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Release year (YYYY)",
-                        "name": "year",
-                        "in": "query"
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/handler.StremioStreamsResponse"
-                        }
-                    }
-                }
-            }
-        },
-        "/api/magnet/tv": {
-            "get": {
-                "description": "Dev endpoint with show name/season/episode directly, same filter, returns {streams:[]} to test full magnet vs url.",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "magnet"
-                ],
-                "summary": "Dev magnet TV (Stremio format)",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Show name",
-                        "name": "name",
-                        "in": "query",
-                        "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Season (01)",
-                        "name": "season",
-                        "in": "query",
-                        "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Episode (01)",
-                        "name": "episode",
-                        "in": "query",
-                        "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Episode title",
-                        "name": "title",
-                        "in": "query"
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/handler.StremioStreamsResponse"
-                        }
-                    }
-                }
-            }
-        },
-        "/api/movies/search/{query}": {
-            "get": {
-                "description": "Get Movies (JSON API)",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "movies"
-                ],
-                "summary": "Get Movies",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Search query",
-                        "name": "query",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/jackett.Result"
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/tv/search/{query}": {
-            "get": {
-                "description": "Get TV Series (JSON API)",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "tv"
-                ],
-                "summary": "Get TV Series",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Search query",
-                        "name": "query",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/jackett.Result"
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/stremio/manifest.json": {
-            "get": {
-                "description": "Stremio addon manifest for Orbit - install via http://host:port/stremio/manifest.json",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "stremio"
-                ],
-                "summary": "Stremio addon manifest",
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/handler.StremioManifest"
-                        }
-                    }
-                }
-            }
-        },
-        "/stremio/stream/movie/{id}": {
-            "get": {
-                "description": "Get Stremio streams for movie by IMDb ID. Resolves via TMDB find, searches Jackett with Orbit filtering, returns infoHash (magnet) or url (torrent file) streams. Use to test full magnet: check streams[].infoHash vs streams[].url",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "stremio"
-                ],
-                "summary": "Stremio movie streams (magnet)",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "IMDb ID (e.g. tt0137523 for Fight Club)",
+                        "type": "integer",
+                        "description": "TMDB Movie ID (e.g. 27205 for Inception)",
                         "name": "id",
                         "in": "path",
                         "required": true
@@ -207,7 +39,7 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/handler.StremioStreamsResponse"
+                            "$ref": "#/definitions/tmdb.MovieDetails"
                         }
                     },
                     "400": {
@@ -231,20 +63,414 @@
                 }
             }
         },
-        "/stremio/stream/series/{id}": {
+        "/api/movie/{id}/magnets": {
             "get": {
-                "description": "Get Stremio streams for series by IMDb ID:season:episode. Returns filtered streams, check full magnet via infoHash presence.",
+                "description": "Search magnet links for a movie by its TMDB ID. Checks the local SQLite database first before querying Jackett.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
-                    "stremio"
+                    "magnets"
                 ],
-                "summary": "Stremio series streams (magnet)",
+                "summary": "Get Movie Magnets by TMDB ID",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "TMDB Movie ID (e.g. 27205 for Inception)",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Set to 1 to bypass cache and fetch fresh results from Jackett",
+                        "name": "refresh",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/jacket.Result"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/movies/search/{query}": {
+            "get": {
+                "description": "Get Movies (JSON API). Resolves query via TMDB to check the local SQLite cache before querying Jackett.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "movies"
+                ],
+                "summary": "Get Movies",
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "IMDb ID with season:episode (e.g. tt9813792:1:1 for From S01E01)",
+                        "description": "Search query",
+                        "name": "query",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Set to 1 to bypass cache and fetch fresh results from Jackett",
+                        "name": "refresh",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/jacket.Result"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/search": {
+            "get": {
+                "description": "Multi-search TMDB for movies and TV shows by text query to obtain TMDB IDs and metadata.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "tmdb"
+                ],
+                "summary": "Search Movies \u0026 TV Shows (TMDB)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Search query",
+                        "name": "q",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page number (default 1)",
+                        "name": "page",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/tmdb.MultiSearchResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/subtitles/movie/{id}": {
+            "get": {
+                "description": "Fetch available subtitle tracks for a movie via Wyzie Subs, ranked with English and Indonesian first. Results are cached in SQLite for 7 days to preserve API quota.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "subtitles"
+                ],
+                "summary": "Get Movie Subtitles by TMDB ID",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "TMDB Movie ID (e.g. 27205 for Inception)",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Optional comma-separated ISO-639-1 language filter (e.g. en,id)",
+                        "name": "language",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Set to 1 to bypass SQLite cache and fetch fresh tracks",
+                        "name": "refresh",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.SubtitleSearchResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/subtitles/tv/{id}/season/{season}/episode/{episode}": {
+            "get": {
+                "description": "Fetch available subtitle tracks for a specific TV episode via Wyzie Subs, cached in SQLite for 7 days.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "subtitles"
+                ],
+                "summary": "Get TV Episode Subtitles by TMDB ID",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "TMDB TV Show ID (e.g. 95396 for Severance)",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Season number (e.g. 1)",
+                        "name": "season",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Episode number (e.g. 1)",
+                        "name": "episode",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Optional comma-separated ISO-639-1 language filter (e.g. en,id)",
+                        "name": "language",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Set to 1 to bypass SQLite cache and fetch fresh tracks",
+                        "name": "refresh",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.SubtitleSearchResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/subtitles/vtt": {
+            "get": {
+                "description": "Downloads a subtitle track from the vtt_url returned by the subtitle search endpoints, caches it permanently in SQLite, optionally shifts cue timestamps backward by offset seconds, and serves it as WebVTT (default) or SubRip SRT (format=srt) with optional attachment download headers.",
+                "produces": [
+                    "text/plain"
+                ],
+                "tags": [
+                    "subtitles"
+                ],
+                "summary": "Download Normalized Subtitle Track (WebVTT or SRT)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Base64url-encoded Wyzie subtitle URL (from search vtt_url)",
+                        "name": "u",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Stable subtitle track ID used as SQLite cache key",
+                        "name": "id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "number",
+                        "description": "Optional timestamp offset in seconds to subtract from all cues",
+                        "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Output format: vtt (default) or srt",
+                        "name": "format",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Set to 1 to force file download (Content-Disposition: attachment)",
+                        "name": "download",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Optional base filename when download=1",
+                        "name": "name",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Subtitle content (text/vtt or application/x-subrip)",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/tv/search/{query}": {
+            "get": {
+                "description": "Get TV Series (JSON API). Resolves query via TMDB to check the local SQLite cache before querying Jackett.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "tv"
+                ],
+                "summary": "Get TV Series",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Search query",
+                        "name": "query",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Set to 1 to bypass cache and fetch fresh results from Jackett",
+                        "name": "refresh",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/jacket.Result"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/tv/{id}": {
+            "get": {
+                "description": "Fetch detailed TV series metadata (including seasons and credits) from TMDB by TV ID.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "tmdb"
+                ],
+                "summary": "Get TV Series by TMDB ID",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "TMDB TV Show ID (e.g. 95396 for Severance)",
                         "name": "id",
                         "in": "path",
                         "required": true
@@ -254,11 +480,270 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/handler.StremioStreamsResponse"
+                            "$ref": "#/definitions/tmdb.TVDetails"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/tv/{id}/season/{season}": {
+            "get": {
+                "description": "Fetch season and episode list from TMDB by TV ID and season number.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "tmdb"
+                ],
+                "summary": "Get TV Season by TMDB ID",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "TMDB TV Show ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Season number",
+                        "name": "season",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/tmdb.SeasonDetails"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/tv/{id}/season/{season}/episode/{episode}/magnets": {
+            "get": {
+                "description": "Search magnet links strictly for a single TV episode (no batches, season packs, or series packs mixed in). Checks SQLite cache first before querying Jackett.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "magnets"
+                ],
+                "summary": "Get Single TV Episode Magnets by TMDB ID",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "TMDB TV Show ID (e.g. 95396 for Severance)",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Season number (e.g. 1)",
+                        "name": "season",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Episode number (e.g. 1)",
+                        "name": "episode",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Set to 1 to bypass cache and fetch fresh results from Jackett",
+                        "name": "refresh",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/jacket.Result"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/tv/{id}/season/{season}/magnets": {
+            "get": {
+                "description": "Search season packs, multi-episode batches, and series packs for a TV season by TMDB TV ID and season number. Checks SQLite cache first.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "magnets"
+                ],
+                "summary": "Get TV Season Pack Magnets by TMDB ID",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "TMDB TV Show ID (e.g. 95396 for Severance)",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Season number (e.g. 1)",
+                        "name": "season",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Set to 1 to bypass cache and fetch fresh results from Jackett",
+                        "name": "refresh",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/jacket.Result"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/tv/{id}/season/{season}/pack": {
+            "get": {
+                "description": "Search magnet links strictly for 1-season packs (e.g. S01, Season 1 Complete), excluding multi-season/complete-series packs, multi-episode batches, and single episodes. Checks SQLite cache first.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "magnets"
+                ],
+                "summary": "Get Single-Season (1 Season) Pack Magnets by TMDB ID",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "TMDB TV Show ID (e.g. 95396 for Severance)",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Season number (e.g. 1)",
+                        "name": "season",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Set to 1 to bypass cache and fetch fresh results from Jackett",
+                        "name": "refresh",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/jacket.Result"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -271,139 +756,50 @@
         }
     },
     "definitions": {
-        "handler.StremioManifest": {
+        "handler.SubtitleItem": {
             "type": "object",
             "properties": {
-                "behaviorHints": {
-                    "$ref": "#/definitions/handler.stremioBehaviorHints"
+                "display": {
+                    "type": "string"
                 },
-                "catalogs": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/handler.stremioCatalog"
-                    }
-                },
-                "description": {
+                "file_name": {
                     "type": "string"
                 },
                 "id": {
                     "type": "string"
                 },
-                "idPrefixes": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "name": {
-                    "type": "string"
-                },
-                "resources": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "types": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "version": {
-                    "type": "string"
-                }
-            }
-        },
-        "handler.StremioStream": {
-            "type": "object",
-            "properties": {
-                "behaviorHints": {
-                    "$ref": "#/definitions/handler.stremioStreamHints"
-                },
-                "fileIdx": {
-                    "type": "integer"
-                },
-                "infoHash": {
-                    "type": "string"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "sources": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "title": {
-                    "type": "string"
-                },
-                "url": {
-                    "type": "string"
-                }
-            }
-        },
-        "handler.StremioStreamsResponse": {
-            "type": "object",
-            "properties": {
-                "streams": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/handler.StremioStream"
-                    }
-                }
-            }
-        },
-        "handler.stremioBehaviorHints": {
-            "type": "object",
-            "properties": {
-                "configurable": {
+                "is_hi": {
                     "type": "boolean"
                 },
-                "configurationRequired": {
+                "label": {
+                    "type": "string"
+                },
+                "language": {
+                    "type": "string"
+                },
+                "vtt_url": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.SubtitleSearchResponse": {
+            "type": "object",
+            "properties": {
+                "enabled": {
                     "type": "boolean"
+                },
+                "subtitles": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handler.SubtitleItem"
+                    }
                 }
             }
         },
-        "handler.stremioCatalog": {
+        "jacket.Result": {
             "type": "object",
             "properties": {
-                "id": {
-                    "type": "string"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "type": {
-                    "type": "string"
-                }
-            }
-        },
-        "handler.stremioStreamHints": {
-            "type": "object",
-            "properties": {
-                "bingeGroup": {
-                    "type": "string"
-                }
-            }
-        },
-        "jackett.Result": {
-            "type": "object",
-            "properties": {
-                "album": {
-                    "type": "string"
-                },
-                "artist": {
-                    "type": "string"
-                },
-                "author": {
-                    "type": "string"
-                },
                 "backdrop_url": {
-                    "type": "string"
-                },
-                "book_title": {
                     "type": "string"
                 },
                 "categories": {
@@ -440,9 +836,11 @@
                     "type": "integer"
                 },
                 "id": {
+                    "description": "Tracker metadata",
                     "type": "string"
                 },
                 "imdb_id": {
+                    "description": "Movie / TV metadata",
                     "type": "string"
                 },
                 "info_hash": {
@@ -464,10 +862,10 @@
                     "type": "number"
                 },
                 "minimum_seed_time": {
-                    "$ref": "#/definitions/time.Duration"
-                },
-                "pages": {
                     "type": "integer"
+                },
+                "pack_type": {
+                    "type": "string"
                 },
                 "peers": {
                     "type": "integer"
@@ -475,7 +873,7 @@
                 "publish_date": {
                     "type": "string"
                 },
-                "publisher": {
+                "quality": {
                     "type": "string"
                 },
                 "season": {
@@ -500,6 +898,7 @@
                     }
                 },
                 "title": {
+                    "description": "Links and release metadata",
                     "type": "string"
                 },
                 "tmdb_id": {
@@ -513,12 +912,6 @@
                 },
                 "tracker_type": {
                     "type": "string"
-                },
-                "tracks": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
                 },
                 "trakt_id": {
                     "type": "integer"
@@ -534,45 +927,560 @@
                 }
             }
         },
-        "time.Duration": {
-            "type": "integer",
-            "format": "int64",
-            "enum": [
-                -9223372036854775808,
-                9223372036854775807,
-                1,
-                1000,
-                1000000,
-                1000000000,
-                60000000000,
-                3600000000000,
-                -9223372036854775808,
-                9223372036854775807,
-                1,
-                1000,
-                1000000,
-                1000000000,
-                60000000000,
-                3600000000000
-            ],
-            "x-enum-varnames": [
-                "minDuration",
-                "maxDuration",
-                "Nanosecond",
-                "Microsecond",
-                "Millisecond",
-                "Second",
-                "Minute",
-                "Hour",
-                "minDuration",
-                "maxDuration",
-                "Nanosecond",
-                "Microsecond",
-                "Millisecond",
-                "Second",
-                "Minute",
-                "Hour"
-            ]
+        "tmdb.AuthorDetails": {
+            "type": "object",
+            "properties": {
+                "avatar_path": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "rating": {
+                    "type": "number"
+                },
+                "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "tmdb.CastMember": {
+            "type": "object",
+            "properties": {
+                "character": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "order": {
+                    "type": "integer"
+                },
+                "profile_path": {
+                    "type": "string"
+                }
+            }
+        },
+        "tmdb.Company": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "integer"
+                },
+                "logo_path": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "origin_country": {
+                    "type": "string"
+                }
+            }
+        },
+        "tmdb.Credits": {
+            "type": "object",
+            "properties": {
+                "cast": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/tmdb.CastMember"
+                    }
+                },
+                "crew": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/tmdb.CrewMember"
+                    }
+                }
+            }
+        },
+        "tmdb.CrewMember": {
+            "type": "object",
+            "properties": {
+                "department": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "job": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "profile_path": {
+                    "type": "string"
+                }
+            }
+        },
+        "tmdb.Episode": {
+            "type": "object",
+            "properties": {
+                "air_date": {
+                    "type": "string"
+                },
+                "episode_number": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "overview": {
+                    "type": "string"
+                },
+                "runtime": {
+                    "type": "integer"
+                },
+                "season_number": {
+                    "type": "integer"
+                },
+                "still_path": {
+                    "type": "string"
+                },
+                "vote_average": {
+                    "type": "number"
+                },
+                "vote_count": {
+                    "type": "integer"
+                }
+            }
+        },
+        "tmdb.Genre": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "tmdb.MovieDetails": {
+            "type": "object",
+            "properties": {
+                "adult": {
+                    "type": "boolean"
+                },
+                "backdrop_path": {
+                    "type": "string"
+                },
+                "budget": {
+                    "type": "integer"
+                },
+                "credits": {
+                    "$ref": "#/definitions/tmdb.Credits"
+                },
+                "genres": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/tmdb.Genre"
+                    }
+                },
+                "homepage": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "imdb_id": {
+                    "type": "string"
+                },
+                "original_language": {
+                    "type": "string"
+                },
+                "original_title": {
+                    "type": "string"
+                },
+                "overview": {
+                    "type": "string"
+                },
+                "popularity": {
+                    "type": "number"
+                },
+                "poster_path": {
+                    "type": "string"
+                },
+                "production_companies": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/tmdb.Company"
+                    }
+                },
+                "release_date": {
+                    "type": "string"
+                },
+                "revenue": {
+                    "type": "integer"
+                },
+                "reviews": {
+                    "$ref": "#/definitions/tmdb.ReviewResponse"
+                },
+                "runtime": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "tagline": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "videos": {
+                    "$ref": "#/definitions/tmdb.VideoResponse"
+                },
+                "vote_average": {
+                    "type": "number"
+                },
+                "vote_count": {
+                    "type": "integer"
+                }
+            }
+        },
+        "tmdb.MultiSearchResponse": {
+            "type": "object",
+            "properties": {
+                "page": {
+                    "type": "integer"
+                },
+                "results": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/tmdb.SearchResult"
+                    }
+                },
+                "total_pages": {
+                    "type": "integer"
+                },
+                "total_results": {
+                    "type": "integer"
+                }
+            }
+        },
+        "tmdb.Network": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "integer"
+                },
+                "logo_path": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "origin_country": {
+                    "type": "string"
+                }
+            }
+        },
+        "tmdb.Review": {
+            "type": "object",
+            "properties": {
+                "author": {
+                    "type": "string"
+                },
+                "author_details": {
+                    "$ref": "#/definitions/tmdb.AuthorDetails"
+                },
+                "content": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                }
+            }
+        },
+        "tmdb.ReviewResponse": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "integer"
+                },
+                "page": {
+                    "type": "integer"
+                },
+                "results": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/tmdb.Review"
+                    }
+                },
+                "total_pages": {
+                    "type": "integer"
+                },
+                "total_results": {
+                    "type": "integer"
+                }
+            }
+        },
+        "tmdb.SearchResult": {
+            "type": "object",
+            "properties": {
+                "adult": {
+                    "type": "boolean"
+                },
+                "backdrop_path": {
+                    "type": "string"
+                },
+                "first_air_date": {
+                    "type": "string"
+                },
+                "genre_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "media_type": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "original_language": {
+                    "type": "string"
+                },
+                "overview": {
+                    "type": "string"
+                },
+                "popularity": {
+                    "type": "number"
+                },
+                "poster_path": {
+                    "type": "string"
+                },
+                "release_date": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "vote_average": {
+                    "type": "number"
+                },
+                "vote_count": {
+                    "type": "integer"
+                }
+            }
+        },
+        "tmdb.Season": {
+            "type": "object",
+            "properties": {
+                "air_date": {
+                    "type": "string"
+                },
+                "episode_count": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "overview": {
+                    "type": "string"
+                },
+                "poster_path": {
+                    "type": "string"
+                },
+                "season_number": {
+                    "type": "integer"
+                }
+            }
+        },
+        "tmdb.SeasonDetails": {
+            "type": "object",
+            "properties": {
+                "air_date": {
+                    "type": "string"
+                },
+                "episodes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/tmdb.Episode"
+                    }
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "overview": {
+                    "type": "string"
+                },
+                "poster_path": {
+                    "type": "string"
+                },
+                "season_number": {
+                    "type": "integer"
+                }
+            }
+        },
+        "tmdb.TVDetails": {
+            "type": "object",
+            "properties": {
+                "backdrop_path": {
+                    "type": "string"
+                },
+                "credits": {
+                    "$ref": "#/definitions/tmdb.Credits"
+                },
+                "episode_run_time": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "first_air_date": {
+                    "type": "string"
+                },
+                "genres": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/tmdb.Genre"
+                    }
+                },
+                "homepage": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "in_production": {
+                    "type": "boolean"
+                },
+                "languages": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "last_air_date": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "networks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/tmdb.Network"
+                    }
+                },
+                "number_of_episodes": {
+                    "type": "integer"
+                },
+                "number_of_seasons": {
+                    "type": "integer"
+                },
+                "origin_country": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "original_language": {
+                    "type": "string"
+                },
+                "original_name": {
+                    "type": "string"
+                },
+                "overview": {
+                    "type": "string"
+                },
+                "popularity": {
+                    "type": "number"
+                },
+                "poster_path": {
+                    "type": "string"
+                },
+                "seasons": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/tmdb.Season"
+                    }
+                },
+                "status": {
+                    "type": "string"
+                },
+                "tagline": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                },
+                "videos": {
+                    "$ref": "#/definitions/tmdb.VideoResponse"
+                },
+                "vote_average": {
+                    "type": "number"
+                },
+                "vote_count": {
+                    "type": "integer"
+                }
+            }
+        },
+        "tmdb.Video": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "official": {
+                    "type": "boolean"
+                },
+                "published_at": {
+                    "type": "string"
+                },
+                "site": {
+                    "type": "string"
+                },
+                "size": {
+                    "type": "integer"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "tmdb.VideoResponse": {
+            "type": "object",
+            "properties": {
+                "results": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/tmdb.Video"
+                    }
+                }
+            }
         }
     }
 }

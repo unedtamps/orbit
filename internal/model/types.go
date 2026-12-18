@@ -1,7 +1,7 @@
 package model
 
 import (
-	jackett "github.com/webtor-io/go-jackett"
+	"github.com/unedtamps/orbit/pkg/jacket"
 )
 
 type ContentType string
@@ -15,7 +15,7 @@ type SearchResult struct {
 	Query         string
 	Category      string
 	CategoryTitle string
-	Results       []jackett.Result
+	Results       []jacket.Result
 	Count         int
 	Error         string
 }

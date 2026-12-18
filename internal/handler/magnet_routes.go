@@ -4,84 +4,118 @@ import (
 	"html/template"
 	"log"
 	"net/http"
-	"sort"
-	"strings"
+	"net/url"
+	"strconv"
+	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/unedtamps/orbit/internal/fetcher"
 	"github.com/unedtamps/orbit/internal/filter"
-
-	jackett "github.com/webtor-io/go-jackett"
+	"github.com/unedtamps/orbit/internal/store"
+	"github.com/unedtamps/orbit/pkg/jacket"
 )
 
-func dedupe(a, b []jackett.Result) []jackett.Result {
-	seen := make(map[string]int, len(a))
-	merged := make([]jackett.Result, 0, len(a)+len(b))
-
-	for _, r := range a {
-		key := dedupeKey(r)
-		seen[key] = len(merged)
-		merged = append(merged, r)
-	}
-
-	for _, r := range b {
-		key := dedupeKey(r)
-		if idx, ok := seen[key]; ok {
-			if r.Seeders > merged[idx].Seeders {
-				merged[idx] = r
-			}
-		} else {
-			seen[key] = len(merged)
-			merged = append(merged, r)
-		}
-	}
-
-	return merged
-}
-
-func dedupeKey(r jackett.Result) string {
-	if r.InfoHash != "" {
-		return r.InfoHash
-	}
-	return strings.ToLower(r.Title)
+type MagnetResultsView struct {
+	Results    []jacket.Result
+	FromCache  bool
+	UpdatedAt  time.Time
+	RefreshURL string
 }
 
 type MagnetHandler struct {
 	fetcher  *fetcher.Fetcher
+	store    *store.Store
+	cacheTTL time.Duration
 	template *template.Template
 }
 
-func NewMagnetHandler(f *fetcher.Fetcher, tmpl *template.Template) *MagnetHandler {
-	return &MagnetHandler{fetcher: f, template: tmpl}
+func NewMagnetHandler(f *fetcher.Fetcher, s *store.Store, cacheTTL time.Duration, tmpl *template.Template) *MagnetHandler {
+	return &MagnetHandler{
+		fetcher:  f,
+		store:    s,
+		cacheTTL: cacheTTL,
+		template: tmpl,
+	}
 }
 
 func (h *MagnetHandler) GetMovieMagnets(w http.ResponseWriter, r *http.Request) {
 	title := r.URL.Query().Get("title")
-	year := r.URL.Query().Get("year")
-	if title == "" {
-		http.Error(w, "title parameter is required", http.StatusBadRequest)
+	yearStr := r.URL.Query().Get("year")
+	imdbID := r.URL.Query().Get("imdb_id")
+	originalTitle := r.URL.Query().Get("original_title")
+	if title == "" && imdbID == "" {
+		http.Error(w, "title or imdb_id parameter is required", http.StatusBadRequest)
 		return
 	}
 
-	query := filter.Slugify(title)
-	if year != "" && len(year) >= 4 {
-		query = query + "-" + year[:4]
+	ctx := r.Context()
+	tmdbID, _ := strconv.Atoi(chi.URLParam(r, "id"))
+	refresh := r.URL.Query().Get("refresh") == "1"
+	key := store.LookupKey{MediaType: store.MediaTypeMovie, TMDBID: tmdbID}
+
+	if !refresh && h.store != nil && tmdbID > 0 {
+		if cached, err := h.store.Get(ctx, key, h.cacheTTL); err != nil {
+			log.Printf("Magnet cache read error (movie tmdb=%d): %v", tmdbID, err)
+		} else if cached.Found {
+			log.Printf("Magnet cache HIT (movie tmdb=%d, %d results)", tmdbID, len(cached.Results))
+			h.writeResults(w, MagnetResultsView{
+				Results:    cached.Results,
+				FromCache:  true,
+				UpdatedAt:  cached.FetchedAt,
+				RefreshURL: buildRefreshURL(r.URL),
+			})
+			return
+		}
 	}
 
-	log.Printf("Magnet search: %q", query)
-	results, err := h.fetcher.Search(r.Context(), query)
+	log.Printf("Magnet movie search (Jackett): tmdb=%d title=%q year=%q imdb_id=%q", tmdbID, title, yearStr, imdbID)
+	results, err := h.fetcher.FetchMovieByMetadata(ctx, fetcher.MovieSearchParams{
+		Title:         title,
+		OriginalTitle: originalTitle,
+		Year:          yearStr,
+		IMDbID:        imdbID,
+	})
 	if err != nil {
 		log.Printf("Magnet search error: %v", err)
+		if h.store != nil && tmdbID > 0 {
+			if stale, sErr := h.store.Get(ctx, key, 0); sErr == nil && stale.Found {
+				log.Printf("Serving stale cached magnets for movie tmdb=%d (%d results)", tmdbID, len(stale.Results))
+				h.writeResults(w, MagnetResultsView{
+					Results:    stale.Results,
+					FromCache:  true,
+					UpdatedAt:  stale.FetchedAt,
+					RefreshURL: buildRefreshURL(r.URL),
+				})
+				return
+			}
+		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
-	yearFilter := ""
-	if year != "" && len(year) >= 4 {
-		yearFilter = year[:4]
+	var year int
+	if len(yearStr) >= 4 {
+		year, _ = strconv.Atoi(yearStr[:4])
 	}
-	results = filter.FilterMovieResults(results, title, yearFilter)
+	results = filter.MatchMovies(results, filter.MovieQuery{
+		Title:         title,
+		OriginalTitle: originalTitle,
+		Year:          year,
+		IMDbID:        imdbID,
+	})
 
-	h.writeResults(w, results)
+	if h.store != nil && tmdbID > 0 && len(results) > 0 {
+		if err := h.store.Save(ctx, key, store.Metadata{Title: title, IMDbID: imdbID}, results); err != nil {
+			log.Printf("Magnet cache save error (movie tmdb=%d): %v", tmdbID, err)
+		}
+	}
+
+	h.writeResults(w, MagnetResultsView{
+		Results:    results,
+		FromCache:  false,
+		UpdatedAt:  time.Now().UTC(),
+		RefreshURL: buildRefreshURL(r.URL),
+	})
 }
 
 func (h *MagnetHandler) GetEpisodeMagnets(w http.ResponseWriter, r *http.Request) {
@@ -95,46 +129,114 @@ func (h *MagnetHandler) GetEpisodeMagnets(w http.ResponseWriter, r *http.Request
 	}
 
 	ctx := r.Context()
+	tmdbID, _ := strconv.Atoi(chi.URLParam(r, "id"))
+	seasonNum, _ := strconv.Atoi(season)
+	episodeNum, _ := strconv.Atoi(episode)
+	refresh := r.URL.Query().Get("refresh") == "1"
+	key := store.LookupKey{
+		MediaType: store.MediaTypeTV,
+		TMDBID:    tmdbID,
+		Season:    seasonNum,
+		Episode:   episodeNum,
+	}
 
-	query1 := filter.Slugify(showName) + "-s" + season + "e" + episode
-	log.Printf("Magnet search (slug): %q", query1)
-	results1, err := h.fetcher.Search(ctx, query1)
+	if !refresh && h.store != nil && tmdbID > 0 {
+		if cached, err := h.store.Get(ctx, key, h.cacheTTL); err != nil {
+			log.Printf("Magnet cache read error (tv tmdb=%d s%de%d): %v", tmdbID, seasonNum, episodeNum, err)
+		} else if cached.Found {
+			log.Printf("Magnet cache HIT (tv tmdb=%d s%02de%02d, %d results)", tmdbID, seasonNum, episodeNum, len(cached.Results))
+			h.writeResults(w, MagnetResultsView{
+				Results:    cached.Results,
+				FromCache:  true,
+				UpdatedAt:  cached.FetchedAt,
+				RefreshURL: buildRefreshURL(r.URL),
+			})
+			return
+		}
+	}
+
+	results, err := fetchEpisodeWithSeasonPacks(
+		ctx, h.fetcher, h.store, h.cacheTTL,
+		tmdbID, showName, seasonNum, episodeNum, episodeTitle, refresh,
+	)
 	if err != nil {
 		log.Printf("Magnet search error: %v", err)
+		if h.store != nil && tmdbID > 0 {
+			if stale, sErr := h.store.Get(ctx, key, 0); sErr == nil && stale.Found {
+				log.Printf("Serving stale cached magnets for tv tmdb=%d s%02de%02d", tmdbID, seasonNum, episodeNum)
+				h.writeResults(w, MagnetResultsView{
+					Results:    stale.Results,
+					FromCache:  true,
+					UpdatedAt:  stale.FetchedAt,
+					RefreshURL: buildRefreshURL(r.URL),
+				})
+				return
+			}
+		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	results1 = filter.FilterEpisodeResults(results1, showName, season, episode)
 
-	var results []jackett.Result
-	if episodeTitle != "" {
-		query2 := filter.Slugify(showName) + "-" + filter.Slugify(episodeTitle)
-		log.Printf("Magnet search (title): %q", query2)
-		results2, err := h.fetcher.Search(ctx, query2)
-		if err != nil {
-			log.Printf("Magnet search error (title query): %v", err)
-			results = results1
-		} else {
-			results2 = filter.FilterEpisodeResults(results2, showName, season, episode)
-			results = dedupe(results1, results2)
-			sort.Slice(results, func(i, j int) bool {
-				if results[i].Seeders != results[j].Seeders {
-					return results[i].Seeders > results[j].Seeders
-				}
-				return results[i].Peers > results[j].Peers
-			})
+	if h.store != nil && tmdbID > 0 && len(results) > 0 {
+		if err := h.store.Save(ctx, key, store.Metadata{Title: showName}, results); err != nil {
+			log.Printf("Magnet cache save error (tv tmdb=%d s%de%d): %v", tmdbID, seasonNum, episodeNum, err)
 		}
-	} else {
-		results = results1
 	}
 
-	h.writeResults(w, results)
+	h.writeResults(w, MagnetResultsView{
+		Results:    results,
+		FromCache:  false,
+		UpdatedAt:  time.Now().UTC(),
+		RefreshURL: buildRefreshURL(r.URL),
+	})
 }
 
-func (h *MagnetHandler) writeResults(w http.ResponseWriter, results []jackett.Result) {
+func (h *MagnetHandler) GetSeasonMagnets(w http.ResponseWriter, r *http.Request) {
+	showName := r.URL.Query().Get("name")
+	seasonStr := r.URL.Query().Get("season")
+	if showName == "" || seasonStr == "" {
+		http.Error(w, "name and season parameters are required", http.StatusBadRequest)
+		return
+	}
+
+	tmdbID, _ := strconv.Atoi(chi.URLParam(r, "id"))
+	seasonNum, err := strconv.Atoi(seasonStr)
+	if err != nil || seasonNum <= 0 {
+		http.Error(w, "invalid season parameter", http.StatusBadRequest)
+		return
+	}
+	refresh := r.URL.Query().Get("refresh") == "1"
+
+	packs, fromCache, updatedAt, err := getOrFetchSeasonPacks(
+		r.Context(), h.fetcher, h.store, h.cacheTTL,
+		tmdbID, showName, seasonNum, refresh,
+	)
+	if err != nil {
+		log.Printf("Season pack search error: %v", err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	h.writeResults(w, MagnetResultsView{
+		Results:    packs,
+		FromCache:  fromCache,
+		UpdatedAt:  updatedAt,
+		RefreshURL: buildRefreshURL(r.URL),
+	})
+}
+
+func (h *MagnetHandler) writeResults(w http.ResponseWriter, view MagnetResultsView) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := h.template.ExecuteTemplate(w, "magnet_results.html", results); err != nil {
+	if err := h.template.ExecuteTemplate(w, "magnet_results.html", view); err != nil {
 		log.Printf("Magnet template error: %v", err)
 		http.Error(w, "Failed to render results", http.StatusInternalServerError)
 	}
+}
+
+func buildRefreshURL(u *url.URL) string {
+	cp := *u
+	q := cp.Query()
+	q.Set("refresh", "1")
+	cp.RawQuery = q.Encode()
+	return cp.RequestURI()
 }

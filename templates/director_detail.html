@@ -1,0 +1,71 @@
+{{define "director_detail.html"}}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Directed by {{.Person.Name}} — Orbit</title>
+    {{template "head_assets" .}}
+</head>
+<body>
+    {{template "site_nav" .}}
+
+    <main class="page-shell">
+        <a href="/" class="back-link">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg>
+            <span>Back to Catalog</span>
+        </a>
+
+        <section class="director-hero">
+            <div class="director-portrait">
+                {{if .Person.ProfilePath}}
+                <img src="https://image.tmdb.org/t/p/w500{{.Person.ProfilePath}}" alt="{{.Person.Name}}">
+                {{end}}
+            </div>
+            <div>
+                <h1 class="detail-title">Directed by {{.Person.Name}}</h1>
+                <div class="detail-meta-bar">
+                    <span>{{len .Films}} films</span>
+                    {{if .Person.PlaceOfBirth}}<span>{{.Person.PlaceOfBirth}}</span>{{end}}
+                    {{if .Person.Birthday}}<span>Born {{.Person.Birthday}}</span>{{end}}
+                </div>
+                {{if .Person.Biography}}
+                <div x-data="{ expanded: false }">
+                    <p class="director-bio" :class="{ clamped: !expanded }">{{.Person.Biography}}</p>
+                    {{if gt (len .Person.Biography) 360}}
+                    <button type="button" class="bio-toggle" @click="expanded = !expanded" x-text="expanded ? 'Less' : 'More'"></button>
+                    {{end}}
+                </div>
+                {{end}}
+            </div>
+        </section>
+
+        <section>
+            <h2 class="section-heading">Filmography</h2>
+            <div class="still-grid">
+                {{range .Films}}
+                {{if or .BackdropPath .PosterPath}}
+                <a href="/movie/{{.ID}}" class="still-card" data-preview-type="movie" data-preview-id="{{.ID}}">
+                    <div class="still-frame">
+                        {{if .BackdropPath}}
+                        <img src="https://image.tmdb.org/t/p/w780{{.BackdropPath}}" alt="{{.Title}}" loading="lazy">
+                        {{else}}
+                        <img src="https://image.tmdb.org/t/p/w500{{.PosterPath}}" alt="{{.Title}}" loading="lazy">
+                        {{end}}
+                        {{if .VoteAverage}}<span class="still-badge">{{printf "%.1f" .VoteAverage}}</span>{{end}}
+                    </div>
+                    <div class="still-caption">
+                        <span class="still-title">{{.Title}}</span>
+                        <span class="still-sub">{{if ge (len .ReleaseDate) 4}}{{slice .ReleaseDate 0 4}}{{end}}</span>
+                    </div>
+                </a>
+                {{end}}
+                {{end}}
+            </div>
+        </section>
+    </main>
+
+    {{template "site_footer" .}}
+</body>
+</html>
+{{end}}

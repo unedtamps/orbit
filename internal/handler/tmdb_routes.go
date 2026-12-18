@@ -12,11 +12,15 @@ import (
 )
 
 type TMDBHandler struct {
-	client *tmdb.Client
+	client       *tmdb.Client
+	catalogCache *catalogCache
 }
 
 func NewTMDBHandler(client *tmdb.Client) *TMDBHandler {
-	return &TMDBHandler{client: client}
+	return &TMDBHandler{
+		client:       client,
+		catalogCache: newCatalogCache(),
+	}
 }
 
 func writeJSONError(w http.ResponseWriter, msg string, status int) {
@@ -42,6 +46,18 @@ func cleanTMDBError(err error) string {
 	return "Failed to fetch data from TMDB. Please try again."
 }
 
+// Search godoc
+//
+//	@Summary		Search Movies & TV Shows (TMDB)
+//	@Description	Multi-search TMDB for movies and TV shows by text query to obtain TMDB IDs and metadata.
+//	@Tags			tmdb
+//	@Produce		json
+//	@Param			q		query		string	true	"Search query"
+//	@Param			page	query		int		false	"Page number (default 1)"
+//	@Success		200		{object}	tmdb.MultiSearchResponse
+//	@Failure		400		{object}	map[string]string
+//	@Failure		502		{object}	map[string]string
+//	@Router			/api/search [get]
 func (h *TMDBHandler) Search(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query().Get("q")
 	if query == "" {
@@ -65,6 +81,17 @@ func (h *TMDBHandler) Search(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(result)
 }
 
+// GetMovie godoc
+//
+//	@Summary		Get Movie by TMDB ID
+//	@Description	Fetch detailed movie metadata (including IMDb ID, credits, and reviews) from TMDB by movie ID.
+//	@Tags			tmdb
+//	@Produce		json
+//	@Param			id	path		int	true	"TMDB Movie ID (e.g. 27205 for Inception)"
+//	@Success		200	{object}	tmdb.MovieDetails
+//	@Failure		400	{object}	map[string]string
+//	@Failure		502	{object}	map[string]string
+//	@Router			/api/movie/{id} [get]
 func (h *TMDBHandler) GetMovie(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.Atoi(chi.URLParam(r, "id"))
 	if err != nil {
@@ -83,6 +110,17 @@ func (h *TMDBHandler) GetMovie(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(result)
 }
 
+// GetTV godoc
+//
+//	@Summary		Get TV Series by TMDB ID
+//	@Description	Fetch detailed TV series metadata (including seasons and credits) from TMDB by TV ID.
+//	@Tags			tmdb
+//	@Produce		json
+//	@Param			id	path		int	true	"TMDB TV Show ID (e.g. 95396 for Severance)"
+//	@Success		200	{object}	tmdb.TVDetails
+//	@Failure		400	{object}	map[string]string
+//	@Failure		502	{object}	map[string]string
+//	@Router			/api/tv/{id} [get]
 func (h *TMDBHandler) GetTV(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.Atoi(chi.URLParam(r, "id"))
 	if err != nil {
@@ -101,6 +139,18 @@ func (h *TMDBHandler) GetTV(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(result)
 }
 
+// GetSeason godoc
+//
+//	@Summary		Get TV Season by TMDB ID
+//	@Description	Fetch season and episode list from TMDB by TV ID and season number.
+//	@Tags			tmdb
+//	@Produce		json
+//	@Param			id		path		int	true	"TMDB TV Show ID"
+//	@Param			season	path		int	true	"Season number"
+//	@Success		200		{object}	tmdb.SeasonDetails
+//	@Failure		400		{object}	map[string]string
+//	@Failure		502		{object}	map[string]string
+//	@Router			/api/tv/{id}/season/{season} [get]
 func (h *TMDBHandler) GetSeason(w http.ResponseWriter, r *http.Request) {
 	tvID, err := strconv.Atoi(chi.URLParam(r, "id"))
 	if err != nil {

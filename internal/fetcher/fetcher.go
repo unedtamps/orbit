@@ -6,19 +6,20 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/unedtamps/orbit/internal/model"
-
-	jackett "github.com/webtor-io/go-jackett"
+	"github.com/unedtamps/orbit/internal/release"
+	"github.com/unedtamps/orbit/pkg/jacket"
 )
 
 type Fetcher struct {
-	client *jackett.Client
+	client *jacket.Client
 	apiURL string
 	apiKey string
 }
 
-func New(client *jackett.Client, apiURL, apiKey string) *Fetcher {
+func New(client *jacket.Client, apiURL, apiKey string) *Fetcher {
 	return &Fetcher{client: client, apiURL: apiURL, apiKey: apiKey}
 }
 
@@ -67,12 +68,12 @@ func ToProxyURL(jackettURL string) string {
 	return fmt.Sprintf("/dl/%s?%s", tracker, newQuery.Encode())
 }
 
-// processResults converts Jackett API links to proxy URLs (hides API key)
-// and sorts by seeders desc, then peers desc.
+// processResults converts Jackett API links to proxy URLs (hides API key),
+// deduplicates results by torrent infohash, and sorts by seeders desc, then peers desc.
 func (f *Fetcher) processResults(
 	ctx context.Context,
-	results []jackett.Result,
-) ([]jackett.Result, error) {
+	results []jacket.Result,
+) ([]jacket.Result, error) {
 	for i := range results {
 		if results[i].Link == "" {
 			continue
@@ -86,6 +87,12 @@ func (f *Fetcher) processResults(
 		results[i].Link = ToProxyURL(results[i].Link)
 	}
 
+	results = DedupeResults(results)
+
+	for i := range results {
+		results[i].Quality = release.ClassifyQuality(results[i].Title, results[i].Categories)
+	}
+
 	sort.Slice(results, func(i, j int) bool {
 		if results[i].Seeders != results[j].Seeders {
 			return results[i].Seeders > results[j].Seeders
@@ -96,10 +103,10 @@ func (f *Fetcher) processResults(
 	return results, nil
 }
 
-func (f *Fetcher) FetchMovies(ctx context.Context, query string) ([]jackett.Result, error) {
+func (f *Fetcher) FetchMovies(ctx context.Context, query string) ([]jacket.Result, error) {
 	results, err := f.client.Fetch(
 		ctx,
-		jackett.NewMovieSearch().
+		jacket.NewMovieSearch().
 			WithCategories(model.MovieCategories...).
 			WithQuery(query).
 			Build(),
@@ -110,7 +117,7 @@ func (f *Fetcher) FetchMovies(ctx context.Context, query string) ([]jackett.Resu
 
 	altResults, err := f.client.Fetch(
 		ctx,
-		jackett.NewMovieSearch().
+		jacket.NewMovieSearch().
 			WithCategories(model.AltSearchCategories...).
 			WithTrackers("rutor").
 			WithQuery(query).
@@ -123,10 +130,10 @@ func (f *Fetcher) FetchMovies(ctx context.Context, query string) ([]jackett.Resu
 	return f.processResults(ctx, append(results, altResults...))
 }
 
-func (f *Fetcher) FetchTV(ctx context.Context, query string) ([]jackett.Result, error) {
+func (f *Fetcher) FetchTV(ctx context.Context, query string) ([]jacket.Result, error) {
 	results, err := f.client.Fetch(
 		ctx,
-		jackett.NewTVSearch().
+		jacket.NewTVSearch().
 			WithCategories(model.TVCategories...).
 			WithQuery(query).
 			Build(),
@@ -137,7 +144,7 @@ func (f *Fetcher) FetchTV(ctx context.Context, query string) ([]jackett.Result, 
 
 	altResults, err := f.client.Fetch(
 		ctx,
-		jackett.NewMovieSearch().
+		jacket.NewMovieSearch().
 			WithCategories(model.AltSearchCategories...).
 			WithTrackers("rutor").
 			WithQuery(query).
@@ -152,10 +159,10 @@ func (f *Fetcher) FetchTV(ctx context.Context, query string) ([]jackett.Result, 
 
 // Search does a generic Jackett search without category filters.
 // Used for magnet link lookups (movies, episodes, etc).
-func (f *Fetcher) Search(ctx context.Context, query string) ([]jackett.Result, error) {
+func (f *Fetcher) Search(ctx context.Context, query string) ([]jacket.Result, error) {
 	results, err := f.client.Fetch(
 		ctx,
-		jackett.NewRawSearch().
+		jacket.NewRawSearch().
 			WithQuery(query).
 			Build(),
 	)
@@ -165,11 +172,94 @@ func (f *Fetcher) Search(ctx context.Context, query string) ([]jackett.Result, e
 	return f.processResults(ctx, results)
 }
 
+// MovieSearchParams holds structured movie metadata for Jackett searches.
+type MovieSearchParams struct {
+	Title         string
+	OriginalTitle string
+	Year          string
+	IMDbID        string
+}
+
+// FetchMovieByMetadata runs a parallel IMDb-ID MovieSearch (when IMDbID is
+// available) and a space-separated title+year MovieSearch restricted to movie
+// categories, then merges and deduplicates the results.
+func (f *Fetcher) FetchMovieByMetadata(ctx context.Context, p MovieSearchParams) ([]jacket.Result, error) {
+	var (
+		wg         sync.WaitGroup
+		imdbRes    []jacket.Result
+		imdbErr    error
+		titleRes   []jacket.Result
+		titleErr   error
+		ranIMDb    bool
+		ranTitle   bool
+	)
+
+	imdbID := strings.TrimSpace(p.IMDbID)
+	if imdbID != "" {
+		ranIMDb = true
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			res, err := f.client.Fetch(
+				ctx,
+				jacket.NewMovieSearch().
+					WithIMDBID(imdbID).
+					WithCategories(model.MovieCategories...).
+					Build(),
+			)
+			if err != nil {
+				imdbErr = err
+				return
+			}
+			for i := range res {
+				if res[i].IMDBID == "" {
+					res[i].IMDBID = imdbID
+				}
+			}
+			imdbRes = res
+		}()
+	}
+
+	titleQuery := strings.TrimSpace(p.Title)
+	if len(p.Year) >= 4 {
+		titleQuery = strings.TrimSpace(titleQuery + " " + p.Year[:4])
+	}
+	if titleQuery != "" {
+		ranTitle = true
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			titleRes, titleErr = f.client.Fetch(
+				ctx,
+				jacket.NewMovieSearch().
+					WithCategories(model.MovieCategories...).
+					WithQuery(titleQuery).
+					Build(),
+			)
+		}()
+	}
+
+	wg.Wait()
+
+	// Only fail if every executed query failed.
+	switch {
+	case ranIMDb && ranTitle && imdbErr != nil && titleErr != nil:
+		return nil, fmt.Errorf("movie search failed: imdb=%v; title=%w", imdbErr, titleErr)
+	case ranIMDb && !ranTitle && imdbErr != nil:
+		return nil, imdbErr
+	case ranTitle && !ranIMDb && titleErr != nil:
+		return nil, titleErr
+	}
+
+	merged := MergeAndDedupe(imdbRes, titleRes)
+	return f.processResults(ctx, merged)
+}
+
 func (f *Fetcher) FetchByType(
 	ctx context.Context,
 	contentType model.ContentType,
 	query string,
-) ([]jackett.Result, error) {
+) ([]jacket.Result, error) {
 	switch contentType {
 	case model.ContentTypeMovies:
 		return f.FetchMovies(ctx, query)

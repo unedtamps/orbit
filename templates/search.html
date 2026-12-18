@@ -4,103 +4,63 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Search: {{.Query}} - OrbitSearch</title>
-    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-    <link rel="stylesheet" href="/static/css/style.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <script src="https://unpkg.com/htmx.org@1.9.12" integrity="sha384-ujb1lZYygJmzgSwoxRggbCHcjc0rB2XoQrxeTUQyRjrOnlCoYta87iKBWq3EsdM2" crossorigin="anonymous"></script>
-    <script src="https://unpkg.com/alpinejs@3.14.9/dist/cdn.min.js" defer></script>
+    <title>Search: {{.Query}} — Orbit</title>
+    {{template "head_assets" .}}
 </head>
-<body x-data="searchOverlay()">
-    <div class="search-overlay" :class="{ 'active': loading }">
-        <div class="orbit-loader"><div class="planet"></div><div class="satellite"></div></div>
-        <p class="overlay-text">Scanning the network...</p>
-        <p class="overlay-subtext">Searching across multiple trackers</p>
-    </div>
+<body>
+    {{template "site_nav" .}}
 
-    <div class="universe-bg"></div>
-    <nav class="top-nav">
-        <div class="nav-brand">
-            <a href="/" class="logo"><i class="fas fa-satellite"></i><span>OrbitSearch</span></a>
+    <main class="page-shell" x-data="searchResultsPage('{{.Query}}')" x-init="init()">
+        <div class="page-header">
+            <h1 class="page-heading">Results for "{{.Query}}"</h1>
+            <form action="/search" method="GET" style="display:flex; gap:8px; align-items:center;">
+                <input type="text" name="q" value="{{.Query}}" placeholder="Search..." style="background:var(--surface); border:1px solid var(--border-strong); color:var(--ink); padding:8px 12px; font-family:inherit; font-size:0.86rem; min-width:220px;">
+                <button type="submit" class="btn-solid btn-sm">Search</button>
+            </form>
         </div>
-        <div class="nav-links">
-            <a href="/">Search</a>
-            <a href="/apidocs/">API</a>
+
+        <div class="shelf-tabs" role="tablist" aria-label="Filter results">
+            <button type="button" class="shelf-tab" :class="{ active: filter === 'all' }" @click="setFilter('all')">All</button>
+            <button type="button" class="shelf-tab" :class="{ active: filter === 'movie' }" @click="setFilter('movie')">Films</button>
+            <button type="button" class="shelf-tab" :class="{ active: filter === 'tv' }" @click="setFilter('tv')">Series</button>
         </div>
-    </nav>
 
-    <div id="search-results">
-        {{template "search_content.html" .}}
-    </div>
+        <div class="still-grid" x-show="loading">
+            <template x-for="n in 8" :key="n">
+                <div class="still-card"><div class="still-frame skeleton-box"></div></div>
+            </template>
+        </div>
 
-    <footer class="orbit-footer">
-        <p><i class="fas fa-satellite-dish"></i> OrbitSearch &copy; 2026</p>
-    </footer>
+        <div class="still-grid" x-show="!loading && filtered.length > 0" x-cloak>
+            <template x-for="item in filtered" :key="item.media_type + '-' + item.id">
+                <a :href="(item.media_type === 'tv' ? '/tv/' : '/movie/') + item.id" class="still-card"
+                   :data-preview-type="item.media_type"
+                   :data-preview-id="item.id">
+                    <div class="still-frame">
+                        <img :src="stillURL(item)" :alt="item.title || item.name" loading="lazy">
+                        <span class="still-badge" x-text="item.media_type === 'tv' ? 'Series' : 'Film'"></span>
+                    </div>
+                    <div class="still-caption">
+                        <span class="still-title" x-text="item.title || item.name"></span>
+                        <span class="still-sub">
+                            <span x-text="(item.release_date || item.first_air_date || '').substring(0, 4)"></span>
+                            <span class="rating-gold" x-show="item.vote_average" x-text="item.vote_average.toFixed(1)"></span>
+                        </span>
+                    </div>
+                </a>
+            </template>
+        </div>
 
-    <script>
-    function searchOverlay() {
-        return {
-            loading: false,
-            init() {
-                window.addEventListener('htmx:before-request', () => {
-                    this.loading = true;
-                });
-                window.addEventListener('search-done', () => {
-                    this.loading = false;
-                });
-            }
-        }
-    }
-    function searchPage() {
-        return {
-            query: '',
-            filter: 'all',
-            results: [],
-            filteredResults: [],
-            loading: false,
-            errorMsg: '',
-            currentPage: 1,
-            totalPages: 1,
-            async init() {
-                this.query = this.$el.dataset.query || '';
-                await this.search(1);
-            },
-            async search(page) {
-                this.loading = true;
-                this.errorMsg = '';
-                try {
-                    const resp = await fetch('/api/search?q=' + encodeURIComponent(this.query) + '&page=' + page);
-                    const data = await resp.json();
-                    if (!resp.ok) {
-                        this.errorMsg = data.error || 'Search failed';
-                        this.results = [];
-                        this.filteredResults = [];
-                        this.loading = false;
-                        window.dispatchEvent(new Event('search-done'));
-                        return;
-                    }
-                    this.results = (data.results || []).filter(r => r.media_type === 'movie' || r.media_type === 'tv');
-                    this.currentPage = data.page || 1;
-                    this.totalPages = data.total_pages || 1;
-                    this.applyFilter();
-                } catch (e) {
-                    console.error('Search failed:', e);
-                    this.errorMsg = 'Failed to connect to server';
-                    this.results = [];
-                    this.filteredResults = [];
-                }
-                this.loading = false;
-                window.dispatchEvent(new Event('search-done'));
-            },
-            applyFilter() {
-                this.filteredResults = this.filter === 'all' ? this.results : this.results.filter(r => r.media_type === this.filter);
-            },
-            setFilter(f) { this.filter = f; this.applyFilter(); },
-            goPage(page) { if (page >= 1 && page <= this.totalPages) this.search(page); }
-        }
-    }
-    </script>
+        <div class="empty-state" x-show="!loading && filtered.length === 0" x-text="error || 'No results.'"></div>
+
+        <div class="pagination" x-show="!loading && totalPages > 1" x-cloak>
+            <button type="button" class="btn-outline btn-sm" @click="page > 1 && search(page - 1)" :disabled="page <= 1">Previous</button>
+            <span class="page-info" x-text="'Page ' + page + ' of ' + totalPages"></span>
+            <button type="button" class="btn-outline btn-sm" @click="page < totalPages && search(page + 1)" :disabled="page >= totalPages">Next</button>
+        </div>
+    </main>
+
+    {{template "site_footer" .}}
 </body>
 </html>
 {{end}}

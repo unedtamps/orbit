@@ -1,34 +1,46 @@
 {{define "magnet_results.html"}}
-{{if .}}
+{{if .Results}}
 <div class="magnet-results-section" id="magnet-results-container">
-    <h3><i class="fas fa-magnet"></i> Magnet Links ({{len .}} results)</h3>
+    <div class="magnet-results-header">
+        <h3>
+            <span>{{len .Results}}</span>
+            {{if .FromCache}}<span class="cache-badge">Cached</span>{{end}}
+        </h3>
+        {{if .RefreshURL}}
+        <button type="button"
+                class="btn-outline btn-sm refresh-magnets-btn"
+                hx-get="{{.RefreshURL}}"
+                hx-target="closest .magnet-results-section"
+                hx-swap="outerHTML"
+                hx-disabled-elt="this">Refresh</button>
+        {{end}}
+    </div>
+    <div class="quality-filter-tabs" id="magnet-quality-tabs" style="display:none"></div>
     <div class="pagination" id="magnet-pagination" style="display:none">
-        <button class="orbit-btn-secondary" id="magnet-prev"><i class="fas fa-chevron-left"></i> Prev</button>
+        <button type="button" class="btn-outline btn-sm" id="magnet-prev">Previous</button>
         <span class="page-info" id="magnet-page-info"></span>
-        <button class="orbit-btn-secondary" id="magnet-next"><i class="fas fa-chevron-right"></i> Next</button>
+        <button type="button" class="btn-outline btn-sm" id="magnet-next">Next</button>
     </div>
     <div class="magnet-list" id="magnet-list">
-        {{range .}}
-        <div class="magnet-item" data-magnet-item>
+        {{range .Results}}
+        <div class="magnet-item" data-magnet-item data-quality="{{if .Quality}}{{.Quality}}{{else}}Other{{end}}">
             <div class="magnet-info">
                 <div class="magnet-title" title="{{.Title}}">{{.Title}}</div>
                 <div class="magnet-meta">
-                    <span class="tracker"><i class="fas fa-satellite-dish"></i> {{.Tracker}}</span>
-                    {{if .Size}}<span class="size"><i class="fas fa-database"></i> {{formatSize .Size}}</span>{{end}}
-                    <span class="seeders"><i class="fas fa-arrow-up"></i> {{.Seeders}}</span>
-                    <span class="peers"><i class="fas fa-arrow-down"></i> {{sub .Peers .Seeders}}</span>
-                    {{if .PublishDate}}<span class="date"><i class="fas fa-calendar"></i> {{.PublishDate.Format "Jan 2, 2006"}}</span>{{end}}
+                    {{if .Quality}}<span class="quality-badge quality-{{lower .Quality}}">{{.Quality}}</span>{{end}}
+                    {{if eq .PackType "batch"}}<span class="pack-badge pack-batch">Batch</span>{{else if eq .PackType "season"}}<span class="pack-badge pack-season">Season Pack</span>{{else if eq .PackType "series"}}<span class="pack-badge pack-series">Series Pack</span>{{end}}
+                    <span class="tracker">{{.Tracker}}</span>
+                    {{if .Size}}<span class="size">{{formatSize .Size}}</span>{{end}}
+                    <span class="seeders">{{.Seeders}} seeds</span>
+                    <span class="peers">{{sub .Peers .Seeders}} peers</span>
+                    {{if not .PublishDate.IsZero}}<span class="date">{{.PublishDate.Format "Jan 2, 2006"}}</span>{{end}}
                 </div>
             </div>
             <div class="magnet-actions">
                 {{if .MagnetURI}}
-                <button class="orbit-btn-primary magnetic copy-magnet-btn" onclick="copyMagnetLink('{{safeURL .MagnetURI}}', this)">
-                    <i class="fas fa-copy"></i> Copy
-                </button>
+                <button type="button" class="btn-solid btn-sm copy-magnet-btn" onclick="copyMagnetLink('{{safeURL .MagnetURI}}', this)">Copy</button>
                 {{else if .Link}}
-                <button class="orbit-btn-primary copy-magnet-btn" onclick="copyMagnetLink('{{safeURL .Link}}', this)">
-                    <i class="fas fa-copy"></i> Copy
-                </button>
+                <button type="button" class="btn-solid btn-sm copy-magnet-btn" onclick="copyMagnetLink('{{safeURL .Link}}', this)">Copy</button>
                 {{end}}
             </div>
         </div>
@@ -41,15 +53,7 @@
             ta.value = text;
             ta.setAttribute('readonly', '');
             ta.style.position = 'fixed';
-            ta.style.top = '0';
-            ta.style.left = '0';
-            ta.style.width = '2em';
-            ta.style.height = '2em';
-            ta.style.padding = '0';
-            ta.style.border = 'none';
-            ta.style.outline = 'none';
-            ta.style.boxShadow = 'none';
-            ta.style.background = 'transparent';
+            ta.style.opacity = '0';
             document.body.appendChild(ta);
             ta.focus();
             ta.select();
@@ -60,12 +64,11 @@
                 showCopied(btn, originalHTML);
             } else {
                 btn.dataset.magnet = text;
-                btn.innerHTML = '<i class="fas fa-exclamation"></i> Tap again to copy';
+                btn.textContent = 'Tap again';
                 btn.disabled = false;
             }
         }
         function doCopy(text, btn, originalHTML) {
-            // Always store for second click
             btn.dataset.magnet = text;
             if (navigator.clipboard && window.isSecureContext) {
                 navigator.clipboard.writeText(text).then(function() {
@@ -77,6 +80,16 @@
                 fallbackCopy(text, btn, originalHTML);
             }
         }
+        function showCopied(btn, originalHTML) {
+            var original = originalHTML || btn.innerHTML;
+            btn.textContent = 'Copied';
+            btn.classList.add('copied');
+            setTimeout(function() {
+                btn.innerHTML = original;
+                btn.classList.remove('copied');
+                btn.disabled = false;
+            }, 2000);
+        }
         if (url.startsWith('magnet:')) {
             doCopy(url, btn);
         } else if (url.startsWith('/dl/')) {
@@ -86,84 +99,99 @@
             }
             btn.disabled = true;
             var originalHTML = btn.innerHTML;
-            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Resolving...';
+            btn.textContent = 'Resolving...';
             var controller = new AbortController();
             var timeout = setTimeout(function() { controller.abort(); }, 60000);
             fetch('/api/resolve-link?url=' + encodeURIComponent(url), {signal: controller.signal})
                 .then(function(resp) { clearTimeout(timeout); return resp.json(); })
                 .then(function(data) {
                     if (data.url) {
-                        // Store for next click and try to copy now (may need second click if activation expired)
                         btn.dataset.magnet = data.url;
                         doCopy(data.url, btn, originalHTML);
-                    } else if (data.error) {
-                        console.error('Resolve error:', data.error);
-                        btn.innerHTML = '<i class="fas fa-exclamation"></i> Failed';
-                        setTimeout(function(){ btn.innerHTML = originalHTML; btn.disabled = false; }, 2000);
                     } else {
-                        btn.innerHTML = originalHTML;
-                        btn.disabled = false;
+                        btn.textContent = 'Failed';
+                        setTimeout(function(){ btn.innerHTML = originalHTML; btn.disabled = false; }, 2000);
                     }
                 })
                 .catch(function(e) {
                     clearTimeout(timeout);
-                    console.error('Resolve failed:', e);
-                    var msg = e.name === 'AbortError' ? '<i class="fas fa-clock"></i> Timeout' : '<i class="fas fa-exclamation"></i> Failed';
-                    btn.innerHTML = msg;
+                    btn.textContent = e.name === 'AbortError' ? 'Timeout' : 'Failed';
                     setTimeout(function(){ btn.innerHTML = originalHTML; btn.disabled = false; }, 2000);
                 });
         }
     }
 
-    function showCopied(btn, originalHTML) {
-        var original = originalHTML || btn.innerHTML;
-        btn.innerHTML = '<i class="fas fa-check"></i> Copied!';
-        btn.classList.add('copied');
-        setTimeout(function() {
-            btn.innerHTML = original;
-            btn.classList.remove('copied');
-            btn.disabled = false;
-        }, 2000);
-    }
-
     (function() {
         var root = document.currentScript.closest('.magnet-results-section');
         if (!root) return;
-        var items = root.querySelectorAll('[data-magnet-item]');
-        var total = items.length;
+        var allItems = Array.prototype.slice.call(root.querySelectorAll('[data-magnet-item]'));
         var perPage = 10;
         var currentPage = 1;
-        var totalPages = Math.ceil(total / perPage) || 1;
+        var activeQuality = 'All';
+        var filteredItems = allItems;
+        var tabsEl = root.querySelector('#magnet-quality-tabs');
         var pag = root.querySelector('#magnet-pagination');
         var pageInfo = root.querySelector('#magnet-page-info');
         var prev = root.querySelector('#magnet-prev');
         var next = root.querySelector('#magnet-next');
 
+        var qualityOrder = ['4K', '1080p', '720p', 'HD', 'SD', 'Other'];
+        var counts = {};
+        allItems.forEach(function(el) {
+            var q = el.dataset.quality || 'Other';
+            counts[q] = (counts[q] || 0) + 1;
+        });
+
+        var presentQualities = qualityOrder.filter(function(q) { return counts[q] > 0; });
+        if (tabsEl && presentQualities.length > 0) {
+            tabsEl.style.display = '';
+            ['All'].concat(presentQualities).forEach(function(q) {
+                var btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'quality-pill' + (q === 'All' ? ' active' : '');
+                btn.dataset.qualityFilter = q;
+                var count = q === 'All' ? allItems.length : counts[q];
+                btn.textContent = q + ' (' + count + ')';
+                btn.addEventListener('click', function() {
+                    activeQuality = q;
+                    tabsEl.querySelectorAll('.quality-pill').forEach(function(p) {
+                        p.classList.toggle('active', p.dataset.qualityFilter === q);
+                    });
+                    filteredItems = activeQuality === 'All'
+                        ? allItems
+                        : allItems.filter(function(el) { return (el.dataset.quality || 'Other') === activeQuality; });
+                    showPage(1);
+                });
+                tabsEl.appendChild(btn);
+            });
+        }
+
         function showPage(page) {
-            currentPage = page;
-            var start = (page - 1) * perPage;
+            var total = filteredItems.length;
+            var totalPages = Math.ceil(total / perPage) || 1;
+            currentPage = Math.min(Math.max(page, 1), totalPages);
+            var start = (currentPage - 1) * perPage;
             var end = start + perPage;
-            for (var i = 0; i < total; i++) {
-                items[i].style.display = (i >= start && i < end) ? '' : 'none';
+            allItems.forEach(function(el) { el.style.display = 'none'; });
+            for (var i = start; i < end && i < total; i++) {
+                filteredItems[i].style.display = '';
             }
-            if (totalPages > 1) {
-                pag.style.display = '';
-            }
+            pag.style.display = totalPages > 1 ? '' : 'none';
             pageInfo.textContent = 'Page ' + currentPage + ' of ' + totalPages;
             prev.disabled = currentPage <= 1;
             next.disabled = currentPage >= totalPages;
         }
 
         prev.addEventListener('click', function() { if (currentPage > 1) showPage(currentPage - 1); });
-        next.addEventListener('click', function() { if (currentPage < totalPages) showPage(currentPage + 1); });
+        next.addEventListener('click', function() { showPage(currentPage + 1); });
 
-        if (total > 0) showPage(1);
+        if (allItems.length > 0) showPage(1);
     })();
     </script>
 </div>
 {{else}}
 <div class="magnet-results-section">
-    <p class="no-results">No magnet links found</p>
+    <p class="empty-state" style="padding:16px;">No results.</p>
 </div>
 {{end}}
 {{end}}

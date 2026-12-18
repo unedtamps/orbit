@@ -1,0 +1,148 @@
+{{define "head_assets"}}
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@600;700&family=Archivo:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/style.css?v={{assetVer}}">
+<script src="https://unpkg.com/htmx.org@1.9.12" integrity="sha384-ujb1lZYygJmzgSwoxRggbCHcjc0rB2XoQrxeTUQyRjrOnlCoYta87iKBWq3EsdM2" crossorigin="anonymous"></script>
+<script src="/static/js/app.js?v={{assetVer}}"></script>
+<script src="https://unpkg.com/alpinejs@3.14.9/dist/cdn.min.js" defer></script>
+{{end}}
+
+{{define "site_nav"}}
+<div class="site-nav-shell" x-data="navSearch()" @keydown.window="onKeydown($event)">
+    <header class="site-nav">
+        <div class="nav-left">
+            <a href="/" class="brand-mark" aria-label="Orbit Home">
+                <span class="brand-ring" aria-hidden="true"></span>
+                <span>ORBIT</span>
+            </a>
+            <nav class="nav-links" aria-label="Primary">
+                <a href="/" class="nav-link {{if eq .ActiveNav "home"}}active{{end}}">Now Playing</a>
+                <a href="/browse" class="nav-link {{if eq .ActiveNav "browse"}}active{{end}}">Browse</a>
+                <button type="button" class="nav-link {{if eq .ActiveNav "search"}}active{{end}}" @click="toggle()" :aria-expanded="open">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                    <span>Search</span>
+                </button>
+            </nav>
+        </div>
+        <div class="nav-right">
+            <a href="/apidocs/" class="nav-link">API Docs</a>
+        </div>
+    </header>
+
+    <div class="search-drawer" x-show="open" x-cloak @click.outside="close()" x-transition>
+        <form class="search-drawer-form" action="/search" method="GET">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" style="color: var(--ink-muted); flex-shrink:0;" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input x-ref="searchInput" type="text" name="q" x-model="query" @input="onInput()" class="search-drawer-input" placeholder="Search..." autocomplete="off" required>
+            <button type="submit" class="btn-solid btn-sm">Search</button>
+            <button type="button" class="trailer-close-btn" @click="close()" aria-label="Close search">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            </button>
+        </form>
+        <div class="search-suggestions" x-show="suggestions.length > 0">
+            <template x-for="item in suggestions" :key="item.media_type + '-' + item.id">
+                <a :href="(item.media_type === 'tv' ? '/tv/' : '/movie/') + item.id" class="suggestion-row">
+                    <img class="suggestion-thumb" :src="item.backdrop_path ? 'https://image.tmdb.org/t/p/w300' + item.backdrop_path : (item.poster_path ? 'https://image.tmdb.org/t/p/w185' + item.poster_path : '/static/favicon.svg')" :alt="item.title || item.name" loading="lazy">
+                    <div class="suggestion-meta">
+                        <span class="suggestion-title" x-text="item.title || item.name"></span>
+                        <span class="suggestion-sub" x-text="(item.media_type === 'tv' ? 'Series' : 'Film') + ((item.release_date || item.first_air_date) ? ' · ' + (item.release_date || item.first_air_date).substring(0, 4) : '')"></span>
+                    </div>
+                </a>
+            </template>
+        </div>
+    </div>
+</div>
+{{end}}
+
+{{define "site_footer"}}
+<footer class="site-footer">
+    <span>Orbit &copy; 2026</span>
+    <div style="display:flex; gap:20px;">
+        <a href="/browse">Browse</a>
+        <a href="/apidocs/">API</a>
+    </div>
+</footer>
+
+<!-- Global Download Modal -->
+<div x-data="downloadModal()"
+     @orbit-download.window="open($event.detail)"
+     @orbit-download-close.window="close()"
+     @keydown.escape.window="if (isOpen) close()">
+    <div class="trailer-modal-backdrop" x-show="isOpen" x-cloak @click.self="close()" x-transition.opacity>
+        <div class="download-modal" role="dialog" aria-modal="true" aria-label="Download">
+            <div class="trailer-modal-header">
+                <span class="trailer-modal-title" x-text="title || 'Download'"></span>
+                <button type="button" class="trailer-close-btn" @click="close()" aria-label="Close">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                </button>
+            </div>
+
+            <div class="download-modal-tabs" x-show="subtitlesURL" role="tablist" aria-label="Download type">
+                <button type="button" class="download-modal-tab" role="tab"
+                        :class="{ active: activeTab === 'magnets' }"
+                        :aria-selected="activeTab === 'magnets'"
+                        @click="activeTab = 'magnets'">
+                    <span>Magnets</span>
+                </button>
+                <button type="button" class="download-modal-tab" role="tab"
+                        :class="{ active: activeTab === 'subtitles' }"
+                        :aria-selected="activeTab === 'subtitles'"
+                        @click="switchToSubtitles()">
+                    <span>Subtitles</span>
+                    <span class="download-tab-count tabular" x-show="subtitlesLoaded" x-text="subtitles.length"></span>
+                </button>
+            </div>
+
+            <div class="download-modal-scroll">
+                <div x-show="activeTab === 'magnets'">
+                    <div class="download-modal-loading" x-show="loading">
+                        <span class="modal-spinner" aria-hidden="true"></span>
+                    </div>
+                    <div class="empty-state" style="padding: 28px;" x-show="!loading && error" x-text="error"></div>
+                    <div id="download-modal-body" x-show="!loading && !error"></div>
+                </div>
+
+                <div class="download-subtitles-panel" x-show="activeTab === 'subtitles'" x-cloak>
+                    <div class="download-modal-loading" x-show="subLoading">
+                        <span class="modal-spinner" aria-hidden="true"></span>
+                    </div>
+                    <div class="empty-state" style="padding: 28px;" x-show="!subLoading && subError" x-text="subError"></div>
+                    <div x-show="!subLoading && !subError">
+                        <div class="sub-search-bar" x-show="subtitles.length > 0">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                            <input type="text"
+                                   class="sub-search-input"
+                                   x-model="subQuery"
+                                   placeholder="Filter..."
+                                   autocomplete="off">
+                        </div>
+
+                        <div class="empty-state" style="padding: 28px;" x-show="subtitlesLoaded && filteredSubtitles.length === 0">
+                            No results.
+                        </div>
+
+                        <div class="magnet-list" x-show="filteredSubtitles.length > 0">
+                            <template x-for="(sub, idx) in filteredSubtitles" :key="sub.vtt_url + '-' + idx">
+                                <div class="magnet-item">
+                                    <div class="magnet-info">
+                                        <div class="magnet-title" x-text="sub.label"></div>
+                                        <div class="magnet-meta">
+                                            <span class="sub-lang-badge" x-show="sub.language" x-text="(sub.language || '').toUpperCase()"></span>
+                                            <span class="sub-file-name" x-show="sub.file_name" x-text="sub.file_name" :title="sub.file_name"></span>
+                                        </div>
+                                    </div>
+                                    <div class="magnet-actions">
+                                        <a :href="subtitleDownloadURL(sub, 'srt')" class="btn-solid btn-sm">SRT</a>
+                                        <a :href="subtitleDownloadURL(sub, 'vtt')" class="btn-outline btn-sm">VTT</a>
+                                    </div>
+                                </div>
+                            </template>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{{end}}

@@ -3,14 +3,14 @@ package filter
 import (
 	"testing"
 
-	jackett "github.com/webtor-io/go-jackett"
+	"github.com/unedtamps/orbit/pkg/jacket"
 )
 
-func result(title string) jackett.Result {
-	return jackett.Result{Title: title}
+func result(title string) jacket.Result {
+	return jacket.Result{Title: title}
 }
 
-func titles(results []jackett.Result) []string {
+func titles(results []jacket.Result) []string {
 	ts := make([]string, 0, len(results))
 	for _, r := range results {
 		ts = append(ts, r.Title)
@@ -67,7 +67,7 @@ func TestTokenize(t *testing.T) {
 }
 
 func TestFilterMovieResults(t *testing.T) {
-	results := []jackett.Result{
+	results := []jacket.Result{
 		result("The Dark Knight 2008 1080p BluRay"),
 		result("The Dark Knight 1080p"),
 		result("The Dark Knight Rises 2012 1080p"),
@@ -108,7 +108,7 @@ func TestFilterMovieResults(t *testing.T) {
 }
 
 func TestFilterMovieResultsNoTokens(t *testing.T) {
-	results := []jackett.Result{
+	results := []jacket.Result{
 		result("It 2017 1080p"),
 		result("It Chapter Two 2019 1080p"),
 	}
@@ -120,7 +120,7 @@ func TestFilterMovieResultsNoTokens(t *testing.T) {
 }
 
 func TestFilterMovieResultsSingleWordName(t *testing.T) {
-	results := []jackett.Result{
+	results := []jacket.Result{
 		result("From 2022 1080p BluRay"),
 		result("From Overshadowed to Overpowered 2022 1080p"),
 		result("From 2017 1080p"),
@@ -135,7 +135,7 @@ func TestFilterMovieResultsSingleWordName(t *testing.T) {
 }
 
 func TestFilterMovieResultsTVLeak(t *testing.T) {
-	results := []jackett.Result{
+	results := []jacket.Result{
 		result("The Dark Knight 2008 1080p BluRay"),
 		result("The Dark Knight 2008 S01E01 1080p"),
 		result("The Dark Knight 2008 1x01 720p"),
@@ -148,7 +148,7 @@ func TestFilterMovieResultsTVLeak(t *testing.T) {
 }
 
 func TestFilterMovieResultsNoTVFalsePositive(t *testing.T) {
-	results := []jackett.Result{
+	results := []jacket.Result{
 		result("Se7en 1995 1080p BluRay"),
 	}
 	got := titles(FilterMovieResults(results, "Se7en", "1995"))
@@ -159,7 +159,7 @@ func TestFilterMovieResultsNoTVFalsePositive(t *testing.T) {
 }
 
 func TestFilterEpisodeResults(t *testing.T) {
-	results := []jackett.Result{
+	results := []jacket.Result{
 		result("Show Name S01E12 720p"),
 		result("Show.Name.S01E12.WEB-DL"),
 		result("Show Name S01.E12"),
@@ -209,7 +209,7 @@ func TestFilterEpisodeResults(t *testing.T) {
 }
 
 func TestFilterEpisodeResultsZeroPadded(t *testing.T) {
-	results := []jackett.Result{
+	results := []jacket.Result{
 		result("Show S1E2"),
 		result("Show S01E02"),
 		result("Show S01E12"),
@@ -223,7 +223,7 @@ func TestFilterEpisodeResultsZeroPadded(t *testing.T) {
 }
 
 func TestFilterEpisodeResultsShowName(t *testing.T) {
-	results := []jackett.Result{
+	results := []jacket.Result{
 		result("Breaking.Bad.S01E01.1080p"),
 		result("Breaking Bad S01E01 720p"),
 		result("The Bad Guys Breaking In S01E01 1080p HEVC x265 MeGusta EZTV"),
@@ -253,7 +253,7 @@ func TestFilterEpisodeResultsShowName(t *testing.T) {
 }
 
 func TestFilterEpisodeResultsFallback(t *testing.T) {
-	results := []jackett.Result{
+	results := []jacket.Result{
 		result("Agents.of.S.H.I.E.L.D.S01E01.720p"),
 		result("Agents of S.H.I.E.L.D S01E01 1080p"),
 	}
@@ -265,7 +265,7 @@ func TestFilterEpisodeResultsFallback(t *testing.T) {
 }
 
 func TestFilterEpisodeResultsShortName(t *testing.T) {
-	results := []jackett.Result{
+	results := []jacket.Result{
 		result("It Chapter Two S01E01 1080p"),
 		result("It S01E01 720p"),
 	}
@@ -277,7 +277,7 @@ func TestFilterEpisodeResultsShortName(t *testing.T) {
 }
 
 func TestFilterEpisodeResultsSingleWordName(t *testing.T) {
-	results := []jackett.Result{
+	results := []jacket.Result{
 		result("From 2022 S01E01 1080p CATCHPLAY WEB-DL H 264 AAC-UBWEB"),
 		result("From S01E01 Long Days Journey Into Night 1080p WEBRip 10Bit DDP5 1 HEVC d3g"),
 		result("From-S01E01-Long-Days-Journey-Into-Night-720p-AMZN-WEB-DL-DDP5-1-H-264-TEPES"),
@@ -307,7 +307,7 @@ func TestFilterEpisodeResultsSingleWordName(t *testing.T) {
 }
 
 func TestFilterEpisodeResultsSingleWordNameOrdinary(t *testing.T) {
-	results := []jackett.Result{
+	results := []jacket.Result{
 		result("Severance S01E01 1080p WEB-DL"),
 		result("Severance.Pay.S01E01.1080p"),
 	}

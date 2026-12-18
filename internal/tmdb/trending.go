@@ -6,7 +6,7 @@ func (c *Client) GetTrendingMovies(timeWindow string) (*MultiSearchResponse, err
 	if timeWindow == "" {
 		timeWindow = "week"
 	}
-	url := fmt.Sprintf("%s/trending/movie/%s?language=en-US", baseURL, timeWindow)
+	url := fmt.Sprintf("%s/trending/movie/%s?language=en-US", c.baseURL, timeWindow)
 
 	var result MultiSearchResponse
 	if err := c.doRequest(url, &result); err != nil {
@@ -19,7 +19,7 @@ func (c *Client) GetTrendingTV(timeWindow string) (*MultiSearchResponse, error) 
 	if timeWindow == "" {
 		timeWindow = "week"
 	}
-	url := fmt.Sprintf("%s/trending/tv/%s?language=en-US", baseURL, timeWindow)
+	url := fmt.Sprintf("%s/trending/tv/%s?language=en-US", c.baseURL, timeWindow)
 
 	var result MultiSearchResponse
 	if err := c.doRequest(url, &result); err != nil {

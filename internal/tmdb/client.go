@@ -5,19 +5,29 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 )
 
-const baseURL = "https://api.themoviedb.org/3"
+const defaultBaseURL = "https://api.themoviedb.org/3"
 
 type Client struct {
 	apiKey  string
+	baseURL string
 	http    *http.Client
 }
 
 func NewClient(apiKey string) *Client {
+	return NewClientWithBaseURL(apiKey, defaultBaseURL)
+}
+
+func NewClientWithBaseURL(apiKey, baseURL string) *Client {
+	if baseURL == "" {
+		baseURL = defaultBaseURL
+	}
 	return &Client{
-		apiKey: apiKey,
+		apiKey:  apiKey,
+		baseURL: strings.TrimRight(baseURL, "/"),
 		http: &http.Client{
 			Timeout: 30 * time.Second,
 		},

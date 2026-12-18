@@ -1,15 +1,44 @@
 package tmdb
 
-import "fmt"
+import (
+	"fmt"
+	"net/url"
+)
 
 func (c *Client) MultiSearch(query string, page int) (*MultiSearchResponse, error) {
 	if page < 1 {
 		page = 1
 	}
-	url := fmt.Sprintf("%s/search/multi?query=%s&page=%d&language=en-US", baseURL, query, page)
+	endpoint := fmt.Sprintf("%s/search/multi?query=%s&page=%d&language=en-US", c.baseURL, url.QueryEscape(query), page)
 
 	var result MultiSearchResponse
-	if err := c.doRequest(url, &result); err != nil {
+	if err := c.doRequest(endpoint, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+func (c *Client) SearchMovies(query string, page int) (*MultiSearchResponse, error) {
+	if page < 1 {
+		page = 1
+	}
+	endpoint := fmt.Sprintf("%s/search/movie?query=%s&page=%d&language=en-US", c.baseURL, url.QueryEscape(query), page)
+
+	var result MultiSearchResponse
+	if err := c.doRequest(endpoint, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+func (c *Client) SearchTV(query string, page int) (*MultiSearchResponse, error) {
+	if page < 1 {
+		page = 1
+	}
+	endpoint := fmt.Sprintf("%s/search/tv?query=%s&page=%d&language=en-US", c.baseURL, url.QueryEscape(query), page)
+
+	var result MultiSearchResponse
+	if err := c.doRequest(endpoint, &result); err != nil {
 		return nil, err
 	}
 	return &result, nil

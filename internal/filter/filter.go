@@ -6,7 +6,7 @@ import (
 	"strings"
 	"unicode"
 
-	jackett "github.com/webtor-io/go-jackett"
+	"github.com/unedtamps/orbit/pkg/jacket"
 	"golang.org/x/text/transform"
 	"golang.org/x/text/unicode/norm"
 )
@@ -78,7 +78,7 @@ func Tokenize(s string) []string {
 // "From"), the name must be immediately followed by the year or the end
 // of the title. The year check is enforced even when no significant
 // tokens can be derived (e.g. title "It").
-func FilterMovieResults(results []jackett.Result, title, year string) []jackett.Result {
+func FilterMovieResults(results []jacket.Result, title, year string) []jacket.Result {
 	tokens := Tokenize(title)
 	normalized := Normalize(title)
 	phrase := compactPhrase(normalized)
@@ -89,7 +89,7 @@ func FilterMovieResults(results []jackett.Result, title, year string) []jackett.
 		yearRe = regexp.MustCompile(`\b` + regexp.QuoteMeta(year) + `\b`)
 	}
 
-	filtered := make([]jackett.Result, 0, len(results))
+	filtered := make([]jacket.Result, 0, len(results))
 	for _, r := range results {
 		compacted := compactPhrase(Normalize(r.Title))
 		if anySE.MatchString(compacted) {
@@ -155,9 +155,9 @@ var (
 // unmarked titles, or a different show are dropped. When no result
 // contains the show name phrase, the S/E-only matches are kept to avoid
 // dropping releases that abbreviate the show name.
-func FilterEpisodeResults(results []jackett.Result, showName, season, episode string) []jackett.Result {
+func FilterEpisodeResults(results []jacket.Result, showName, season, episode string) []jacket.Result {
 	re := regexp.MustCompile(episodePattern(season, episode))
-	matched := make([]jackett.Result, 0, len(results))
+	matched := make([]jacket.Result, 0, len(results))
 	for _, r := range results {
 		if re.MatchString(r.Title) {
 			matched = append(matched, r)
@@ -171,7 +171,7 @@ func FilterEpisodeResults(results []jackett.Result, showName, season, episode st
 	}
 	adjacent := len(strings.Fields(normalized)) == 1
 
-	filtered := make([]jackett.Result, 0, len(matched))
+	filtered := make([]jacket.Result, 0, len(matched))
 	for _, r := range matched {
 		compacted := compactPhrase(Normalize(r.Title))
 		idx := strings.Index(compacted, phrase)

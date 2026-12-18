@@ -1,0 +1,64 @@
+{{define "browse.html"}}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{.ActiveTitle}} — Browse — Orbit</title>
+    {{template "head_assets" .}}
+</head>
+<body>
+    {{template "site_nav" .}}
+
+    <main class="page-shell" x-data="browsePage('{{.ActiveSlug}}')" x-init="init()">
+        <div class="page-header">
+            <h1 class="page-heading" x-text="title || '{{.ActiveTitle}}'">{{.ActiveTitle}}</h1>
+            <span class="page-info" x-show="totalPages > 1" x-text="'Page ' + page + ' of ' + totalPages"></span>
+        </div>
+
+        <div class="shelf-tabs" role="tablist" aria-label="Collections">
+            {{range .Shelves}}
+            <button type="button" class="shelf-tab"
+                    :class="{ active: slug === '{{.Slug}}' }"
+                    @click="switchShelf('{{.Slug}}')">{{.Title}}</button>
+            {{end}}
+        </div>
+
+        <div class="still-grid" x-show="loading">
+            <template x-for="n in 8" :key="n">
+                <div class="still-card">
+                    <div class="still-frame skeleton-box"></div>
+                </div>
+            </template>
+        </div>
+
+        <div class="still-grid" x-show="!loading && items.length > 0" x-cloak>
+            <template x-for="item in items" :key="item.id">
+                <a :href="itemHref(item)" class="still-card"
+                   :data-preview-type="mediaType"
+                   :data-preview-id="item.id">
+                    <div class="still-frame">
+                        <img :src="stillURL(item)" :alt="itemTitle(item)" loading="lazy">
+                        <span class="still-badge" x-show="item.vote_average" x-text="item.vote_average.toFixed(1)"></span>
+                    </div>
+                    <div class="still-caption">
+                        <span class="still-title" x-text="itemTitle(item)"></span>
+                        <span class="still-sub" x-text="itemYear(item)"></span>
+                    </div>
+                </a>
+            </template>
+        </div>
+
+        <div class="empty-state" x-show="!loading && items.length === 0" x-text="error || 'No results.'"></div>
+
+        <div class="pagination" x-show="!loading && totalPages > 1" x-cloak>
+            <button type="button" class="btn-outline btn-sm" @click="page > 1 && load(page - 1)" :disabled="page <= 1">Previous</button>
+            <span class="page-info" x-text="'Page ' + page + ' of ' + totalPages"></span>
+            <button type="button" class="btn-outline btn-sm" @click="page < totalPages && load(page + 1)" :disabled="page >= totalPages">Next</button>
+        </div>
+    </main>
+
+    {{template "site_footer" .}}
+</body>
+</html>
+{{end}}

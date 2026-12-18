@@ -8,15 +8,19 @@ import (
 )
 
 type Config struct {
-	APIURL       string
-	APIKey       string
-	TMDBAPIKey   string
-	HostURL      string
-	Port         string
-	CORSMaxAge   int
-	Timeout      time.Duration
-	StaticDir    string
-	TemplateGlob string
+	APIURL            string
+	APIKey            string
+	TMDBAPIKey        string
+	HostURL           string
+	Port              string
+	CORSMaxAge        int
+	Timeout           time.Duration
+	StaticDir         string
+	TemplateGlob      string
+	DBPath       string
+	CacheTTL     time.Duration
+	WyzieAPIURL  string
+	WyzieAPIKey  string
 }
 
 func Load() (*Config, error) {
@@ -30,6 +34,10 @@ func Load() (*Config, error) {
 		Timeout:      getEnvDuration("PROXY_TIMEOUT", 30*time.Second),
 		StaticDir:    getEnv("STATIC_DIR", "./static"),
 		TemplateGlob: getEnv("TEMPLATE_GLOB", "templates/*.html"),
+		DBPath:       getEnv("DB_PATH", "./data/orbit.db"),
+		CacheTTL:     getEnvDuration("CACHE_TTL", 24*time.Hour),
+		WyzieAPIURL:  getEnv("WYZIE_API_URL", "https://sub.wyzie.io"),
+		WyzieAPIKey:  getEnv("WYZIE_API_KEY", ""),
 	}
 
 	if cfg.APIURL == "" {

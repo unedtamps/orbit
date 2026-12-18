@@ -7,23 +7,37 @@ import (
 	"log"
 	"reflect"
 	"strings"
+	"time"
 
 	"github.com/unedtamps/orbit/internal/fetcher"
+	"github.com/unedtamps/orbit/internal/store"
 	"github.com/unedtamps/orbit/internal/tmdb"
 )
 
 type Handler struct {
 	fetcher  *fetcher.Fetcher
 	tmdb     *tmdb.Client
+	store    *store.Store
+	cacheTTL time.Duration
 	template *template.Template
 }
 
-func New(f *fetcher.Fetcher, tm *tmdb.Client, tmpl *template.Template) *Handler {
-	return &Handler{fetcher: f, tmdb: tm, template: tmpl}
+func New(f *fetcher.Fetcher, tm *tmdb.Client, s *store.Store, cacheTTL time.Duration, tmpl *template.Template) *Handler {
+	return &Handler{
+		fetcher:  f,
+		tmdb:     tm,
+		store:    s,
+		cacheTTL: cacheTTL,
+		template: tmpl,
+	}
 }
 
 func LoadTemplates(glob string) *template.Template {
+	assetVersion := fmt.Sprintf("%d", time.Now().Unix())
 	funcMap := template.FuncMap{
+		"assetVer": func() string {
+			return assetVersion
+		},
 		"safeURL": func(u string) template.URL {
 			return template.URL(u)
 		},

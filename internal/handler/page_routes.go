@@ -10,7 +10,61 @@ import (
 
 func (h *Handler) Index(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := h.template.ExecuteTemplate(w, "index.html", nil); err != nil {
+	if err := h.template.ExecuteTemplate(w, "index.html", map[string]interface{}{
+		"ActiveNav": "home",
+	}); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
+}
+
+func (h *Handler) BrowsePage(w http.ResponseWriter, r *http.Request) {
+	slug := chi.URLParam(r, "slug")
+	if slug == "" {
+		slug = curatedShelves[0].Slug
+	}
+	def, ok := findShelfDef(slug)
+	if !ok {
+		def = curatedShelves[0]
+		slug = def.Slug
+	}
+
+	data := map[string]interface{}{
+		"ActiveNav":   "browse",
+		"ActiveSlug":  slug,
+		"ActiveTitle": def.Title,
+		"Shelves":     curatedShelves,
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := h.template.ExecuteTemplate(w, "browse.html", data); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
+}
+
+func (h *Handler) DirectorPage(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(chi.URLParam(r, "id"))
+	if err != nil || id <= 0 {
+		http.Error(w, "Invalid director ID", http.StatusBadRequest)
+		return
+	}
+
+	person, err := h.tmdb.GetPersonDetails(id)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Failed to fetch director: %v", err), http.StatusBadGateway)
+		return
+	}
+	films, err := h.tmdb.GetDirectedMovies(id)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Failed to fetch filmography: %v", err), http.StatusBadGateway)
+		return
+	}
+
+	data := map[string]interface{}{
+		"ActiveNav": "browse",
+		"Person":    person,
+		"Films":     films,
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := h.template.ExecuteTemplate(w, "director_detail.html", data); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
 }
@@ -23,21 +77,11 @@ func (h *Handler) SearchPage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	data := map[string]interface{}{
-		"Query":  query,
-		"IsHome": false,
+		"Query":     query,
+		"ActiveNav": "search",
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-
-	// If this is an HTMX request, return just the results fragment
-	if r.Header.Get("HX-Request") == "true" {
-		if err := h.template.ExecuteTemplate(w, "search_results_partial.html", data); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-		}
-		return
-	}
-
-	// Otherwise, return the full page
 	if err := h.template.ExecuteTemplate(w, "search.html", data); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}

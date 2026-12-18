@@ -1,92 +1,34 @@
 basePath: /
 definitions:
-  handler.StremioManifest:
+  handler.SubtitleItem:
     properties:
-      behaviorHints:
-        $ref: '#/definitions/handler.stremioBehaviorHints'
-      catalogs:
-        items:
-          $ref: '#/definitions/handler.stremioCatalog'
-        type: array
-      description:
+      display:
+        type: string
+      file_name:
         type: string
       id:
         type: string
-      idPrefixes:
-        items:
-          type: string
-        type: array
-      name:
-        type: string
-      resources:
-        items:
-          type: string
-        type: array
-      types:
-        items:
-          type: string
-        type: array
-      version:
-        type: string
-    type: object
-  handler.StremioStream:
-    properties:
-      behaviorHints:
-        $ref: '#/definitions/handler.stremioStreamHints'
-      fileIdx:
-        type: integer
-      infoHash:
-        type: string
-      name:
-        type: string
-      sources:
-        items:
-          type: string
-        type: array
-      title:
-        type: string
-      url:
-        type: string
-    type: object
-  handler.StremioStreamsResponse:
-    properties:
-      streams:
-        items:
-          $ref: '#/definitions/handler.StremioStream'
-        type: array
-    type: object
-  handler.stremioBehaviorHints:
-    properties:
-      configurable:
+      is_hi:
         type: boolean
-      configurationRequired:
+      label:
+        type: string
+      language:
+        type: string
+      vtt_url:
+        type: string
+    type: object
+  handler.SubtitleSearchResponse:
+    properties:
+      enabled:
         type: boolean
+      subtitles:
+        items:
+          $ref: '#/definitions/handler.SubtitleItem'
+        type: array
     type: object
-  handler.stremioCatalog:
+  jacket.Result:
     properties:
-      id:
-        type: string
-      name:
-        type: string
-      type:
-        type: string
-    type: object
-  handler.stremioStreamHints:
-    properties:
-      bingeGroup:
-        type: string
-    type: object
-  jackett.Result:
-    properties:
-      album:
-        type: string
-      artist:
-        type: string
-      author:
-        type: string
       backdrop_url:
-        type: string
-      book_title:
         type: string
       categories:
         items:
@@ -111,8 +53,10 @@ definitions:
       grabs:
         type: integer
       id:
+        description: Tracker metadata
         type: string
       imdb_id:
+        description: Movie / TV metadata
         type: string
       info_hash:
         type: string
@@ -127,14 +71,14 @@ definitions:
       minimum_ratio:
         type: number
       minimum_seed_time:
-        $ref: '#/definitions/time.Duration'
-      pages:
         type: integer
+      pack_type:
+        type: string
       peers:
         type: integer
       publish_date:
         type: string
-      publisher:
+      quality:
         type: string
       season:
         type: integer
@@ -151,6 +95,7 @@ definitions:
           type: string
         type: array
       title:
+        description: Links and release metadata
         type: string
       tmdb_id:
         type: integer
@@ -160,10 +105,6 @@ definitions:
         type: string
       tracker_type:
         type: string
-      tracks:
-        items:
-          type: string
-        type: array
       trakt_id:
         type: integer
       tv_maze_id:
@@ -173,43 +114,370 @@ definitions:
       upload_volume_factor:
         type: number
     type: object
-  time.Duration:
-    enum:
-    - -9223372036854775808
-    - 9223372036854775807
-    - 1
-    - 1000
-    - 1000000
-    - 1000000000
-    - 60000000000
-    - 3600000000000
-    - -9223372036854775808
-    - 9223372036854775807
-    - 1
-    - 1000
-    - 1000000
-    - 1000000000
-    - 60000000000
-    - 3600000000000
-    format: int64
-    type: integer
-    x-enum-varnames:
-    - minDuration
-    - maxDuration
-    - Nanosecond
-    - Microsecond
-    - Millisecond
-    - Second
-    - Minute
-    - Hour
-    - minDuration
-    - maxDuration
-    - Nanosecond
-    - Microsecond
-    - Millisecond
-    - Second
-    - Minute
-    - Hour
+  tmdb.AuthorDetails:
+    properties:
+      avatar_path:
+        type: string
+      name:
+        type: string
+      rating:
+        type: number
+      username:
+        type: string
+    type: object
+  tmdb.CastMember:
+    properties:
+      character:
+        type: string
+      id:
+        type: integer
+      name:
+        type: string
+      order:
+        type: integer
+      profile_path:
+        type: string
+    type: object
+  tmdb.Company:
+    properties:
+      id:
+        type: integer
+      logo_path:
+        type: string
+      name:
+        type: string
+      origin_country:
+        type: string
+    type: object
+  tmdb.Credits:
+    properties:
+      cast:
+        items:
+          $ref: '#/definitions/tmdb.CastMember'
+        type: array
+      crew:
+        items:
+          $ref: '#/definitions/tmdb.CrewMember'
+        type: array
+    type: object
+  tmdb.CrewMember:
+    properties:
+      department:
+        type: string
+      id:
+        type: integer
+      job:
+        type: string
+      name:
+        type: string
+      profile_path:
+        type: string
+    type: object
+  tmdb.Episode:
+    properties:
+      air_date:
+        type: string
+      episode_number:
+        type: integer
+      id:
+        type: integer
+      name:
+        type: string
+      overview:
+        type: string
+      runtime:
+        type: integer
+      season_number:
+        type: integer
+      still_path:
+        type: string
+      vote_average:
+        type: number
+      vote_count:
+        type: integer
+    type: object
+  tmdb.Genre:
+    properties:
+      id:
+        type: integer
+      name:
+        type: string
+    type: object
+  tmdb.MovieDetails:
+    properties:
+      adult:
+        type: boolean
+      backdrop_path:
+        type: string
+      budget:
+        type: integer
+      credits:
+        $ref: '#/definitions/tmdb.Credits'
+      genres:
+        items:
+          $ref: '#/definitions/tmdb.Genre'
+        type: array
+      homepage:
+        type: string
+      id:
+        type: integer
+      imdb_id:
+        type: string
+      original_language:
+        type: string
+      original_title:
+        type: string
+      overview:
+        type: string
+      popularity:
+        type: number
+      poster_path:
+        type: string
+      production_companies:
+        items:
+          $ref: '#/definitions/tmdb.Company'
+        type: array
+      release_date:
+        type: string
+      revenue:
+        type: integer
+      reviews:
+        $ref: '#/definitions/tmdb.ReviewResponse'
+      runtime:
+        type: integer
+      status:
+        type: string
+      tagline:
+        type: string
+      title:
+        type: string
+      videos:
+        $ref: '#/definitions/tmdb.VideoResponse'
+      vote_average:
+        type: number
+      vote_count:
+        type: integer
+    type: object
+  tmdb.MultiSearchResponse:
+    properties:
+      page:
+        type: integer
+      results:
+        items:
+          $ref: '#/definitions/tmdb.SearchResult'
+        type: array
+      total_pages:
+        type: integer
+      total_results:
+        type: integer
+    type: object
+  tmdb.Network:
+    properties:
+      id:
+        type: integer
+      logo_path:
+        type: string
+      name:
+        type: string
+      origin_country:
+        type: string
+    type: object
+  tmdb.Review:
+    properties:
+      author:
+        type: string
+      author_details:
+        $ref: '#/definitions/tmdb.AuthorDetails'
+      content:
+        type: string
+      created_at:
+        type: string
+      id:
+        type: string
+      url:
+        type: string
+    type: object
+  tmdb.ReviewResponse:
+    properties:
+      id:
+        type: integer
+      page:
+        type: integer
+      results:
+        items:
+          $ref: '#/definitions/tmdb.Review'
+        type: array
+      total_pages:
+        type: integer
+      total_results:
+        type: integer
+    type: object
+  tmdb.SearchResult:
+    properties:
+      adult:
+        type: boolean
+      backdrop_path:
+        type: string
+      first_air_date:
+        type: string
+      genre_ids:
+        items:
+          type: integer
+        type: array
+      id:
+        type: integer
+      media_type:
+        type: string
+      name:
+        type: string
+      original_language:
+        type: string
+      overview:
+        type: string
+      popularity:
+        type: number
+      poster_path:
+        type: string
+      release_date:
+        type: string
+      title:
+        type: string
+      vote_average:
+        type: number
+      vote_count:
+        type: integer
+    type: object
+  tmdb.Season:
+    properties:
+      air_date:
+        type: string
+      episode_count:
+        type: integer
+      id:
+        type: integer
+      name:
+        type: string
+      overview:
+        type: string
+      poster_path:
+        type: string
+      season_number:
+        type: integer
+    type: object
+  tmdb.SeasonDetails:
+    properties:
+      air_date:
+        type: string
+      episodes:
+        items:
+          $ref: '#/definitions/tmdb.Episode'
+        type: array
+      id:
+        type: integer
+      name:
+        type: string
+      overview:
+        type: string
+      poster_path:
+        type: string
+      season_number:
+        type: integer
+    type: object
+  tmdb.TVDetails:
+    properties:
+      backdrop_path:
+        type: string
+      credits:
+        $ref: '#/definitions/tmdb.Credits'
+      episode_run_time:
+        items:
+          type: integer
+        type: array
+      first_air_date:
+        type: string
+      genres:
+        items:
+          $ref: '#/definitions/tmdb.Genre'
+        type: array
+      homepage:
+        type: string
+      id:
+        type: integer
+      in_production:
+        type: boolean
+      languages:
+        items:
+          type: string
+        type: array
+      last_air_date:
+        type: string
+      name:
+        type: string
+      networks:
+        items:
+          $ref: '#/definitions/tmdb.Network'
+        type: array
+      number_of_episodes:
+        type: integer
+      number_of_seasons:
+        type: integer
+      origin_country:
+        items:
+          type: string
+        type: array
+      original_language:
+        type: string
+      original_name:
+        type: string
+      overview:
+        type: string
+      popularity:
+        type: number
+      poster_path:
+        type: string
+      seasons:
+        items:
+          $ref: '#/definitions/tmdb.Season'
+        type: array
+      status:
+        type: string
+      tagline:
+        type: string
+      type:
+        type: string
+      videos:
+        $ref: '#/definitions/tmdb.VideoResponse'
+      vote_average:
+        type: number
+      vote_count:
+        type: integer
+    type: object
+  tmdb.Video:
+    properties:
+      id:
+        type: string
+      key:
+        type: string
+      name:
+        type: string
+      official:
+        type: boolean
+      published_at:
+        type: string
+      site:
+        type: string
+      size:
+        type: integer
+      type:
+        type: string
+    type: object
+  tmdb.VideoResponse:
+    properties:
+      results:
+        items:
+          $ref: '#/definitions/tmdb.Video'
+        type: array
+    type: object
 info:
   contact:
     name: API Support
@@ -222,137 +490,23 @@ info:
   title: OrbitSearch API
   version: "1.0"
 paths:
-  /api/magnet/movies:
+  /api/movie/{id}:
     get:
-      description: 'Dev endpoint with title/year directly, same filter as Stremio,
-        returns {streams:[]} to test full magnet. Example: /api/magnet/movies?title=Fight%20Club&year=1999'
+      description: Fetch detailed movie metadata (including IMDb ID, credits, and
+        reviews) from TMDB by movie ID.
       parameters:
-      - description: Movie title
-        in: query
-        name: title
-        required: true
-        type: string
-      - description: Release year (YYYY)
-        in: query
-        name: year
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/handler.StremioStreamsResponse'
-      summary: Dev magnet movies (Stremio format)
-      tags:
-      - magnet
-  /api/magnet/tv:
-    get:
-      description: Dev endpoint with show name/season/episode directly, same filter,
-        returns {streams:[]} to test full magnet vs url.
-      parameters:
-      - description: Show name
-        in: query
-        name: name
-        required: true
-        type: string
-      - description: Season (01)
-        in: query
-        name: season
-        required: true
-        type: string
-      - description: Episode (01)
-        in: query
-        name: episode
-        required: true
-        type: string
-      - description: Episode title
-        in: query
-        name: title
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/handler.StremioStreamsResponse'
-      summary: Dev magnet TV (Stremio format)
-      tags:
-      - magnet
-  /api/movies/search/{query}:
-    get:
-      description: Get Movies (JSON API)
-      parameters:
-      - description: Search query
-        in: path
-        name: query
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            items:
-              $ref: '#/definitions/jackett.Result'
-            type: array
-      summary: Get Movies
-      tags:
-      - movies
-  /api/tv/search/{query}:
-    get:
-      description: Get TV Series (JSON API)
-      parameters:
-      - description: Search query
-        in: path
-        name: query
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            items:
-              $ref: '#/definitions/jackett.Result'
-            type: array
-      summary: Get TV Series
-      tags:
-      - tv
-  /stremio/manifest.json:
-    get:
-      description: Stremio addon manifest for Orbit - install via http://host:port/stremio/manifest.json
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/handler.StremioManifest'
-      summary: Stremio addon manifest
-      tags:
-      - stremio
-  /stremio/stream/movie/{id}:
-    get:
-      description: 'Get Stremio streams for movie by IMDb ID. Resolves via TMDB find,
-        searches Jackett with Orbit filtering, returns infoHash (magnet) or url (torrent
-        file) streams. Use to test full magnet: check streams[].infoHash vs streams[].url'
-      parameters:
-      - description: IMDb ID (e.g. tt0137523 for Fight Club)
+      - description: TMDB Movie ID (e.g. 27205 for Inception)
         in: path
         name: id
         required: true
-        type: string
+        type: integer
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/handler.StremioStreamsResponse'
+            $ref: '#/definitions/tmdb.MovieDetails'
         "400":
           description: Bad Request
           schema:
@@ -365,18 +519,22 @@ paths:
             additionalProperties:
               type: string
             type: object
-      summary: Stremio movie streams (magnet)
+      summary: Get Movie by TMDB ID
       tags:
-      - stremio
-  /stremio/stream/series/{id}:
+      - tmdb
+  /api/movie/{id}/magnets:
     get:
-      description: Get Stremio streams for series by IMDb ID:season:episode. Returns
-        filtered streams, check full magnet via infoHash presence.
+      description: Search magnet links for a movie by its TMDB ID. Checks the local
+        SQLite database first before querying Jackett.
       parameters:
-      - description: IMDb ID with season:episode (e.g. tt9813792:1:1 for From S01E01)
+      - description: TMDB Movie ID (e.g. 27205 for Inception)
         in: path
         name: id
         required: true
+        type: integer
+      - description: Set to 1 to bypass cache and fetch fresh results from Jackett
+        in: query
+        name: refresh
         type: string
       produces:
       - application/json
@@ -384,14 +542,459 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/handler.StremioStreamsResponse'
+            items:
+              $ref: '#/definitions/jacket.Result'
+            type: array
         "400":
           description: Bad Request
           schema:
             additionalProperties:
               type: string
             type: object
-      summary: Stremio series streams (magnet)
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Get Movie Magnets by TMDB ID
       tags:
-      - stremio
+      - magnets
+  /api/movies/search/{query}:
+    get:
+      description: Get Movies (JSON API). Resolves query via TMDB to check the local
+        SQLite cache before querying Jackett.
+      parameters:
+      - description: Search query
+        in: path
+        name: query
+        required: true
+        type: string
+      - description: Set to 1 to bypass cache and fetch fresh results from Jackett
+        in: query
+        name: refresh
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/jacket.Result'
+            type: array
+      summary: Get Movies
+      tags:
+      - movies
+  /api/search:
+    get:
+      description: Multi-search TMDB for movies and TV shows by text query to obtain
+        TMDB IDs and metadata.
+      parameters:
+      - description: Search query
+        in: query
+        name: q
+        required: true
+        type: string
+      - description: Page number (default 1)
+        in: query
+        name: page
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/tmdb.MultiSearchResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Search Movies & TV Shows (TMDB)
+      tags:
+      - tmdb
+  /api/subtitles/movie/{id}:
+    get:
+      description: Fetch available subtitle tracks for a movie via Wyzie Subs, ranked
+        with English and Indonesian first. Results are cached in SQLite for 7 days
+        to preserve API quota.
+      parameters:
+      - description: TMDB Movie ID (e.g. 27205 for Inception)
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Optional comma-separated ISO-639-1 language filter (e.g. en,id)
+        in: query
+        name: language
+        type: string
+      - description: Set to 1 to bypass SQLite cache and fetch fresh tracks
+        in: query
+        name: refresh
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.SubtitleSearchResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Get Movie Subtitles by TMDB ID
+      tags:
+      - subtitles
+  /api/subtitles/tv/{id}/season/{season}/episode/{episode}:
+    get:
+      description: Fetch available subtitle tracks for a specific TV episode via Wyzie
+        Subs, cached in SQLite for 7 days.
+      parameters:
+      - description: TMDB TV Show ID (e.g. 95396 for Severance)
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Season number (e.g. 1)
+        in: path
+        name: season
+        required: true
+        type: integer
+      - description: Episode number (e.g. 1)
+        in: path
+        name: episode
+        required: true
+        type: integer
+      - description: Optional comma-separated ISO-639-1 language filter (e.g. en,id)
+        in: query
+        name: language
+        type: string
+      - description: Set to 1 to bypass SQLite cache and fetch fresh tracks
+        in: query
+        name: refresh
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.SubtitleSearchResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Get TV Episode Subtitles by TMDB ID
+      tags:
+      - subtitles
+  /api/subtitles/vtt:
+    get:
+      description: Downloads a subtitle track from the vtt_url returned by the subtitle
+        search endpoints, caches it permanently in SQLite, optionally shifts cue timestamps
+        backward by offset seconds, and serves it as WebVTT (default) or SubRip SRT
+        (format=srt) with optional attachment download headers.
+      parameters:
+      - description: Base64url-encoded Wyzie subtitle URL (from search vtt_url)
+        in: query
+        name: u
+        required: true
+        type: string
+      - description: Stable subtitle track ID used as SQLite cache key
+        in: query
+        name: id
+        type: string
+      - description: Optional timestamp offset in seconds to subtract from all cues
+        in: query
+        name: offset
+        type: number
+      - description: 'Output format: vtt (default) or srt'
+        in: query
+        name: format
+        type: string
+      - description: 'Set to 1 to force file download (Content-Disposition: attachment)'
+        in: query
+        name: download
+        type: string
+      - description: Optional base filename when download=1
+        in: query
+        name: name
+        type: string
+      produces:
+      - text/plain
+      responses:
+        "200":
+          description: Subtitle content (text/vtt or application/x-subrip)
+          schema:
+            type: string
+        "400":
+          description: Bad Request
+          schema:
+            type: string
+        "502":
+          description: Bad Gateway
+          schema:
+            type: string
+        "503":
+          description: Service Unavailable
+          schema:
+            type: string
+      summary: Download Normalized Subtitle Track (WebVTT or SRT)
+      tags:
+      - subtitles
+  /api/tv/{id}:
+    get:
+      description: Fetch detailed TV series metadata (including seasons and credits)
+        from TMDB by TV ID.
+      parameters:
+      - description: TMDB TV Show ID (e.g. 95396 for Severance)
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/tmdb.TVDetails'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Get TV Series by TMDB ID
+      tags:
+      - tmdb
+  /api/tv/{id}/season/{season}:
+    get:
+      description: Fetch season and episode list from TMDB by TV ID and season number.
+      parameters:
+      - description: TMDB TV Show ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Season number
+        in: path
+        name: season
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/tmdb.SeasonDetails'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Get TV Season by TMDB ID
+      tags:
+      - tmdb
+  /api/tv/{id}/season/{season}/episode/{episode}/magnets:
+    get:
+      description: Search magnet links strictly for a single TV episode (no batches,
+        season packs, or series packs mixed in). Checks SQLite cache first before
+        querying Jackett.
+      parameters:
+      - description: TMDB TV Show ID (e.g. 95396 for Severance)
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Season number (e.g. 1)
+        in: path
+        name: season
+        required: true
+        type: integer
+      - description: Episode number (e.g. 1)
+        in: path
+        name: episode
+        required: true
+        type: integer
+      - description: Set to 1 to bypass cache and fetch fresh results from Jackett
+        in: query
+        name: refresh
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/jacket.Result'
+            type: array
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Get Single TV Episode Magnets by TMDB ID
+      tags:
+      - magnets
+  /api/tv/{id}/season/{season}/magnets:
+    get:
+      description: Search season packs, multi-episode batches, and series packs for
+        a TV season by TMDB TV ID and season number. Checks SQLite cache first.
+      parameters:
+      - description: TMDB TV Show ID (e.g. 95396 for Severance)
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Season number (e.g. 1)
+        in: path
+        name: season
+        required: true
+        type: integer
+      - description: Set to 1 to bypass cache and fetch fresh results from Jackett
+        in: query
+        name: refresh
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/jacket.Result'
+            type: array
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Get TV Season Pack Magnets by TMDB ID
+      tags:
+      - magnets
+  /api/tv/{id}/season/{season}/pack:
+    get:
+      description: Search magnet links strictly for 1-season packs (e.g. S01, Season
+        1 Complete), excluding multi-season/complete-series packs, multi-episode batches,
+        and single episodes. Checks SQLite cache first.
+      parameters:
+      - description: TMDB TV Show ID (e.g. 95396 for Severance)
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Season number (e.g. 1)
+        in: path
+        name: season
+        required: true
+        type: integer
+      - description: Set to 1 to bypass cache and fetch fresh results from Jackett
+        in: query
+        name: refresh
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/jacket.Result'
+            type: array
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Get Single-Season (1 Season) Pack Magnets by TMDB ID
+      tags:
+      - magnets
+  /api/tv/search/{query}:
+    get:
+      description: Get TV Series (JSON API). Resolves query via TMDB to check the
+        local SQLite cache before querying Jackett.
+      parameters:
+      - description: Search query
+        in: path
+        name: query
+        required: true
+        type: string
+      - description: Set to 1 to bypass cache and fetch fresh results from Jackett
+        in: query
+        name: refresh
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/jacket.Result'
+            type: array
+      summary: Get TV Series
+      tags:
+      - tv
 swagger: "2.0"

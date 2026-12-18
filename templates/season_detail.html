@@ -4,79 +4,71 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{.TVName}} - Season {{.Season.SeasonNumber}} - OrbitSearch</title>
-    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-    <link rel="stylesheet" href="/static/css/style.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <script src="https://unpkg.com/htmx.org@1.9.12" integrity="sha384-ujb1lZYygJmzgSwoxRggbCHcjc0rB2XoQrxeTUQyRjrOnlCoYta87iKBWq3EsdM2" crossorigin="anonymous"></script>
-    <script src="https://unpkg.com/alpinejs@3.14.9/dist/cdn.min.js" defer></script>
+    <title>{{.TVName}} — {{.Season.Name}} — Orbit</title>
+    {{template "head_assets" .}}
 </head>
 <body>
-    <div class="universe-bg"></div>
-    <nav class="top-nav">
-        <div class="nav-brand">
-            <a href="/" class="logo"><i class="fas fa-satellite"></i><span>OrbitSearch</span></a>
-        </div>
-        <div class="nav-links">
-            <a href="/">Search</a>
-            <a href="/apidocs/">API</a>
-        </div>
-    </nav>
+    {{template "site_nav" .}}
 
-    <main class="main-container">
-        <div class="detail-header compact">
-            <div class="detail-info">
-                <a href="/tv/{{.TVID}}" class="back-link"><i class="fas fa-arrow-left"></i> Back to {{.TVName}}</a>
-                <h1 class="detail-title">{{.Season.Name}}</h1>
-                {{if .Season.Overview}}<p class="detail-overview">{{.Season.Overview}}</p>{{end}}
+    <main class="page-shell">
+        <a href="/tv/{{.TVID}}" class="back-link">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg>
+            <span>Back to {{.TVName}}</span>
+        </a>
+
+        <div class="page-header">
+            <div>
+                <h1 class="page-heading">{{.TVName}} — {{.Season.Name}}</h1>
+                {{if .Season.Overview}}<p class="detail-overview" style="margin:10px 0 0;">{{.Season.Overview}}</p>{{end}}
             </div>
+            <button type="button" class="btn-solid"
+                    data-download-url="/magnet/season/{{.TVID}}/s{{printf "%02d" .Season.SeasonNumber}}?name={{urlquery .TVName}}&season={{.Season.SeasonNumber}}"
+                    data-download-title="{{.TVName}} — {{.Season.Name}} Packs"
+                    onclick="window.openOrbitDownloads && window.openOrbitDownloads(this)">
+                <span>Season Packs</span>
+            </button>
         </div>
 
-        <div class="episodes-list">
+        <section class="episodes-list" aria-label="Episodes">
             {{range .Season.Episodes}}
-            <div class="episode-card" x-data="{open: false}">
-                <div class="episode-main" @click="open = !open">
+            <div class="episode-row" x-data="{ open: false }">
+                <button type="button" class="episode-trigger" @click="open = !open" :aria-expanded="open">
                     <div class="episode-still">
                         {{if .StillPath}}<img src="https://image.tmdb.org/t/p/w300{{.StillPath}}" alt="{{.Name}}" loading="lazy">
-                        {{else}}<div class="episode-placeholder"><i class="fas fa-film"></i></div>{{end}}
+                        {{else}}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="4" width="20" height="16" rx="1"/></svg>{{end}}
                     </div>
-                    <div class="episode-info">
-                        <div class="episode-header">
-                            <span class="episode-code">{{.SeasonEpisodeCode}}</span>
-                            <h3 class="episode-title">{{.Name}}</h3>
-                            <div class="episode-meta">
-                                {{if .AirDate}}<span><i class="fas fa-calendar"></i> {{.AirDate}}</span>{{end}}
-                                {{if .VoteAverage}}<span class="rating"><i class="fas fa-star"></i> {{printf "%.1f" .VoteAverage}} <span class="vote-count"><i class="fas fa-users"></i> ({{.VoteCount}})</span></span>{{end}}
-                                {{if .Runtime}}<span><i class="fas fa-clock"></i> {{.Runtime}}m</span>{{end}}
-                            </div>
+                    <div>
+                        <span class="episode-code">{{.SeasonEpisodeCode}}</span>
+                        <h3 class="episode-name">{{.Name}}</h3>
+                        <div class="detail-meta-bar" style="margin-bottom:6px;">
+                            {{if .AirDate}}<span>{{.AirDate}}</span>{{end}}
+                            {{if .Runtime}}<span>{{.Runtime}} min</span>{{end}}
+                            {{if .VoteAverage}}<span class="rating-gold">{{printf "%.1f" .VoteAverage}}</span>{{end}}
                         </div>
-                        {{if .Overview}}<p class="episode-overview">{{.Overview}}</p>{{end}}
+                        {{if .Overview}}<p class="episode-desc">{{.Overview}}</p>{{end}}
                     </div>
-                    <div class="episode-toggle">
-                        <i class="fas" :class="open ? 'fa-chevron-up' : 'fa-chevron-down'"></i>
-                    </div>
-                </div>
-                <div class="episode-magnets" x-show="open" x-transition>
-                    <button class="orbit-btn-primary"
-                            hx-get="/magnet/episode/{{$.TVID}}/s{{printf "%02d" .SeasonNumber}}/e{{printf "%02d" .EpisodeNumber}}?name={{$.TVName}}&season={{printf "%02d" .SeasonNumber}}&episode={{printf "%02d" .EpisodeNumber}}&title={{.Name}}"
-                            hx-target="#magnet-{{.ID}}"
-                            hx-indicator="#magnet-load-{{.ID}}">
-                        <i class="fas fa-magnet"></i> Find Magnets
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
+                         :style="open ? 'transform:rotate(180deg); transition:transform 0.2s' : 'transition:transform 0.2s'" aria-hidden="true">
+                        <path d="m6 9 6 6 6-6"/>
+                    </svg>
+                </button>
+                <div class="episode-panel" x-show="open" x-cloak>
+                    <button type="button" class="btn-solid btn-sm"
+                            data-download-url="/magnet/episode/{{$.TVID}}/s{{printf "%02d" .SeasonNumber}}/e{{printf "%02d" .EpisodeNumber}}?name={{urlquery $.TVName}}&season={{printf "%02d" .SeasonNumber}}&episode={{printf "%02d" .EpisodeNumber}}&title={{urlquery .Name}}"
+                            data-subtitles-url="/api/subtitles/tv/{{$.TVID}}/season/{{.SeasonNumber}}/episode/{{.EpisodeNumber}}"
+                            data-subtitles-name="{{$.TVName}} {{.SeasonEpisodeCode}}"
+                            data-download-title="{{$.TVName}} {{.SeasonEpisodeCode}} — {{.Name}}"
+                            onclick="window.openOrbitDownloads && window.openOrbitDownloads(this)">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                        <span>Download</span>
                     </button>
-                    <div id="magnet-load-{{.ID}}" class="htmx-indicator">
-                        <p class="loading-text"><i class="fas fa-spinner fa-spin"></i> Searching...</p>
-                    </div>
-                    <div id="magnet-{{.ID}}"></div>
                 </div>
             </div>
             {{end}}
-        </div>
+        </section>
     </main>
 
-    <footer class="orbit-footer">
-        <p><i class="fas fa-satellite-dish"></i> OrbitSearch &copy; 2026</p>
-    </footer>
+    {{template "site_footer" .}}
 </body>
 </html>
 {{end}}

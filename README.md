@@ -39,7 +39,7 @@
 |------------|---------|
 | [Go](https://go.dev/) | Server runtime |
 | [Chi](https://github.com/go-chi/chi) | HTTP router |
-| [go-jackett](https://github.com/webtor-io/go-jackett) | Jackett API client |
+| `pkg/jacket` | Built-in Jackett Torznab API client |
 | [golang.org/x/text](https://pkg.go.dev/golang.org/x/text) | Unicode normalization for slug generation |
 | [Swaggo](https://github.com/swaggo/swag) | Swagger API documentation |
 
