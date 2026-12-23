@@ -4,8 +4,10 @@ function navSearch() {
     return {
         open: false,
         query: '',
+        filter: 'all',
         suggestions: [],
         timer: null,
+        seq: 0,
         toggle() {
             this.open = !this.open;
             if (this.open) {
@@ -23,6 +25,16 @@ function navSearch() {
                 this.close();
             }
         },
+        apiType() {
+            if (this.filter === 'actor' || this.filter === 'director' || this.filter === 'person') return 'person';
+            if (this.filter === 'movie' || this.filter === 'tv') return this.filter;
+            return 'all';
+        },
+        setFilter(f) {
+            this.filter = f;
+            clearTimeout(this.timer);
+            if (this.query.trim().length >= 2) this.runSearch();
+        },
         onInput() {
             clearTimeout(this.timer);
             const q = this.query.trim();
@@ -30,16 +42,61 @@ function navSearch() {
                 this.suggestions = [];
                 return;
             }
-            this.timer = setTimeout(async () => {
-                try {
-                    const resp = await fetch('/api/search?q=' + encodeURIComponent(q) + '&page=1');
-                    if (!resp.ok) return;
-                    const data = await resp.json();
-                    this.suggestions = (data.results || [])
-                        .filter(r => r.media_type === 'movie' || r.media_type === 'tv')
-                        .slice(0, 6);
-                } catch (_) {}
-            }, 220);
+            this.timer = setTimeout(() => this.runSearch(), 220);
+        },
+        async runSearch() {
+            const q = this.query.trim();
+            if (q.length < 2) {
+                this.suggestions = [];
+                return;
+            }
+            const seq = ++this.seq;
+            try {
+                const resp = await fetch('/api/search?q=' + encodeURIComponent(q) + '&page=1&type=' + this.apiType());
+                if (!resp.ok) return;
+                const data = await resp.json();
+                if (seq !== this.seq) return;
+                this.suggestions = this.applyFilter(data.results || []).slice(0, 8);
+            } catch (_) {}
+        },
+        applyFilter(results) {
+            const f = this.filter;
+            if (f === 'movie' || f === 'tv') return results.filter(r => r.media_type === f);
+            if (f === 'actor') return results.filter(r => r.media_type === 'person' && this.hasDepartment(r, 'acting'));
+            if (f === 'director') return results.filter(r => r.media_type === 'person' && this.hasDepartment(r, 'directing'));
+            if (f === 'person') return results.filter(r => r.media_type === 'person');
+            return results.filter(r => r.media_type === 'movie' || r.media_type === 'tv' || r.media_type === 'person');
+        },
+        hasDepartment(item, dept) {
+            return (item.known_for_department || '').toLowerCase().indexOf(dept) !== -1;
+        },
+        roleLabel(item) {
+            const dept = item.known_for_department || '';
+            const lower = dept.toLowerCase();
+            if (lower.indexOf('acting') !== -1) return 'Actor';
+            if (lower.indexOf('directing') !== -1) return 'Director';
+            return dept || 'Artist';
+        },
+        suggestionHref(item) {
+            if (item.media_type === 'person') return '/person/' + item.id;
+            return (item.media_type === 'tv' ? '/tv/' : '/movie/') + item.id;
+        },
+        suggestionThumb(item) {
+            if (item.media_type === 'person') {
+                return item.profile_path ? 'https://image.tmdb.org/t/p/w185' + item.profile_path : '/static/favicon.svg';
+            }
+            if (item.backdrop_path) return 'https://image.tmdb.org/t/p/w300' + item.backdrop_path;
+            if (item.poster_path) return 'https://image.tmdb.org/t/p/w185' + item.poster_path;
+            return '/static/favicon.svg';
+        },
+        suggestionSub(item) {
+            if (item.media_type === 'person') {
+                const role = this.roleLabel(item);
+                const known = (item.known_for || []).map(k => k.title || k.name).filter(Boolean)[0];
+                return known ? role + ' · ' + known : role;
+            }
+            const date = item.release_date || item.first_air_date || '';
+            return (item.media_type === 'tv' ? 'Series' : 'Film') + (date ? ' · ' + date.substring(0, 4) : '');
         }
     };
 }
@@ -233,6 +290,7 @@ function browsePage(initialSlug) {
 }
 
 function searchResultsPage(initialQuery) {
+    const allowedFilters = ['all', 'movie', 'tv', 'actor', 'director', 'person'];
     return {
         query: initialQuery || '',
         filter: 'all',
@@ -242,21 +300,34 @@ function searchResultsPage(initialQuery) {
         error: '',
         page: 1,
         totalPages: 1,
+        started: false,
         async init() {
+            if (this.started) return;
+            this.started = true;
+            const params = new URLSearchParams(window.location.search);
+            if (this.$el && this.$el.dataset && this.$el.dataset.query) {
+                this.query = this.$el.dataset.query;
+            }
+            const t = (params.get('type') || '').toLowerCase();
+            if (allowedFilters.includes(t)) this.filter = t;
             if (this.query) await this.search(1);
             else this.loading = false;
+        },
+        apiType() {
+            if (this.filter === 'actor' || this.filter === 'director' || this.filter === 'person') return 'person';
+            return this.filter;
         },
         async search(p) {
             this.loading = true;
             this.error = '';
             try {
-                const resp = await fetch('/api/search?q=' + encodeURIComponent(this.query) + '&page=' + p);
+                const resp = await fetch('/api/search?q=' + encodeURIComponent(this.query) + '&page=' + p + '&type=' + this.apiType());
                 const data = await resp.json();
                 if (!resp.ok) {
                     this.error = data.error || 'Search failed';
                     this.results = [];
                 } else {
-                    this.results = (data.results || []).filter(r => r.media_type === 'movie' || r.media_type === 'tv');
+                    this.results = (data.results || []).filter(r => r.media_type === 'movie' || r.media_type === 'tv' || r.media_type === 'person');
                     this.page = data.page || 1;
                     this.totalPages = data.total_pages || 1;
                 }
@@ -269,16 +340,175 @@ function searchResultsPage(initialQuery) {
             this.loading = false;
         },
         setFilter(f) {
+            if (this.filter === f) return;
+            const prevApi = this.apiType();
             this.filter = f;
-            this.applyFilter();
+            this.updateURL();
+            if (prevApi !== this.apiType()) this.search(this.page);
+            else this.applyFilter();
+        },
+        updateURL() {
+            const params = new URLSearchParams(window.location.search);
+            params.set('q', this.query);
+            params.set('type', this.filter);
+            window.history.replaceState({}, '', '/search?' + params.toString());
         },
         applyFilter() {
-            this.filtered = this.filter === 'all' ? this.results : this.results.filter(r => r.media_type === this.filter);
+            const f = this.filter;
+            if (f === 'movie' || f === 'tv') this.filtered = this.results.filter(r => r.media_type === f);
+            else if (f === 'actor') this.filtered = this.results.filter(r => r.media_type === 'person' && this.hasDepartment(r, 'acting'));
+            else if (f === 'director') this.filtered = this.results.filter(r => r.media_type === 'person' && this.hasDepartment(r, 'directing'));
+            else if (f === 'person') this.filtered = this.results.filter(r => r.media_type === 'person');
+            else this.filtered = this.results;
+        },
+        hasDepartment(item, dept) {
+            return (item.known_for_department || '').toLowerCase().indexOf(dept) !== -1;
+        },
+        get filteredMedia() {
+            return this.filtered.filter(r => r.media_type === 'movie' || r.media_type === 'tv');
+        },
+        get filteredPeople() {
+            return this.filtered.filter(r => r.media_type === 'person');
+        },
+        emptyMessage() {
+            if (this.filter === 'actor') {
+                return this.results.some(r => r.media_type === 'person')
+                    ? 'No actors on this page. Try another page or filter.'
+                    : 'No actors found.';
+            }
+            if (this.filter === 'director') {
+                return this.results.some(r => r.media_type === 'person')
+                    ? 'No directors on this page. Try another page or filter.'
+                    : 'No directors found.';
+            }
+            return 'No results.';
+        },
+        itemHref(item) {
+            if (item.media_type === 'person') return '/person/' + item.id;
+            return (item.media_type === 'tv' ? '/tv/' : '/movie/') + item.id;
         },
         stillURL(item) {
             if (item.backdrop_path) return 'https://image.tmdb.org/t/p/w780' + item.backdrop_path;
             if (item.poster_path) return 'https://image.tmdb.org/t/p/w500' + item.poster_path;
             return '/static/favicon.svg';
+        },
+        personThumb(item) {
+            return item.profile_path ? 'https://image.tmdb.org/t/p/w500' + item.profile_path : '/static/favicon.svg';
+        },
+        personRoleLabel(item) {
+            const dept = item.known_for_department || '';
+            const lower = dept.toLowerCase();
+            if (lower.indexOf('acting') !== -1) return 'Actor';
+            if (lower.indexOf('directing') !== -1) return 'Director';
+            return dept || 'Artist';
+        },
+        personKnownFor(item) {
+            const titles = (item.known_for || []).map(k => k.title || k.name).filter(Boolean).slice(0, 2);
+            if (titles.length) return 'Known for: ' + titles.join(', ');
+            return this.personRoleLabel(item);
+        }
+    };
+}
+
+function personFilmography(personId) {
+    return {
+        personId: personId,
+        department: '',
+        loading: true,
+        error: '',
+        acting: [],
+        directing: [],
+        crew: [],
+        roleTab: 'acting',
+        mediaFilter: 'all',
+        sortBy: 'popular',
+        started: false,
+        async init() {
+            if (this.started) return;
+            this.started = true;
+            this.department = (this.$el && this.$el.dataset && this.$el.dataset.department) || '';
+            try {
+                const resp = await fetch('/api/person/' + this.personId);
+                const data = await resp.json();
+                if (!resp.ok) {
+                    this.error = data.error || 'Failed to load filmography';
+                } else {
+                    this.acting = data.acting || [];
+                    this.directing = data.directing || [];
+                    this.crew = data.crew || [];
+                    this.roleTab = this.defaultTab();
+                    if (this.isActor) {
+                        this.mediaFilter = this.mediaCount('movie') > 0 ? 'movie' : 'tv';
+                    }
+                }
+            } catch (_) {
+                this.error = 'Failed to connect to server';
+            }
+            this.loading = false;
+        },
+        get isActor() {
+            return (this.department || '').toLowerCase().indexOf('act') !== -1 && this.acting.length > 0;
+        },
+        defaultTab() {
+            if (this.isActor) return 'acting';
+            const dept = (this.department || '').toLowerCase();
+            if (dept.indexOf('direct') !== -1 && this.directing.length) return 'directing';
+            if (dept.indexOf('act') !== -1 && this.acting.length) return 'acting';
+            for (const tab of ['acting', 'directing', 'crew']) {
+                if (this[tab].length) return tab;
+            }
+            return 'acting';
+        },
+        tabCount(tab) {
+            return (this[tab] || []).length;
+        },
+        mediaCount(type) {
+            const list = this[this.roleTab] || [];
+            return list.filter(c => c.media_type === type).length;
+        },
+        get filteredCredits() {
+            const list = (this[this.roleTab] || []).slice();
+            const media = this.mediaFilter;
+            const out = list.filter(c => media === 'all' || c.media_type === media);
+            const dateOf = c => c.release_date || '';
+            const byDate = (a, b, dir) => {
+                const da = dateOf(a);
+                const db = dateOf(b);
+                if (!da && !db) return 0;
+                if (!da) return 1;
+                if (!db) return -1;
+                return dir * da.localeCompare(db);
+            };
+            if (this.sortBy === 'newest') out.sort((a, b) => byDate(a, b, -1));
+            else if (this.sortBy === 'oldest') out.sort((a, b) => byDate(a, b, 1));
+            else if (this.sortBy === 'rating') out.sort((a, b) => ((b.vote_average || 0) - (a.vote_average || 0)) || ((b.vote_count || 0) - (a.vote_count || 0)));
+            else out.sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
+            return out;
+        },
+        stillURL(item) {
+            if (item.backdrop_path) return 'https://image.tmdb.org/t/p/w780' + item.backdrop_path;
+            if (item.poster_path) return 'https://image.tmdb.org/t/p/w500' + item.poster_path;
+            return '/static/favicon.svg';
+        },
+        itemHref(item) {
+            return (item.media_type === 'tv' ? '/tv/' : '/movie/') + item.id;
+        },
+        creditYear(item) {
+            return (item.release_date || '').substring(0, 4);
+        },
+        creditSub(item) {
+            const year = this.creditYear(item);
+            const kind = item.media_type === 'tv' ? 'Series' : 'Film';
+            return year ? year + ' · ' + kind : kind;
+        },
+        roleLabel(item) {
+            let label = '';
+            if (this.roleTab === 'acting') label = item.character || 'Actor';
+            else label = item.job || item.department || '';
+            if (item.media_type === 'tv' && item.episode_count > 0) {
+                label = label ? label + ' · ' + item.episode_count + ' eps' : item.episode_count + ' eps';
+            }
+            return label;
         }
     };
 }

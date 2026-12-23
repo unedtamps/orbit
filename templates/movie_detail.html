@@ -127,14 +127,14 @@
             <h2 class="section-heading">Cast</h2>
             <div class="cast-rail">
                 {{range first 15 .Movie.Credits.Cast}}
-                <div class="cast-item">
+                <a href="/person/{{.ID}}" class="cast-item cast-link">
                     <div class="cast-photo">
                         {{if .ProfilePath}}<img src="https://image.tmdb.org/t/p/w185{{.ProfilePath}}" alt="{{.Name}}" loading="lazy">
                         {{else}}<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></svg>{{end}}
                     </div>
                     <span class="cast-name">{{.Name}}</span>
                     <span class="cast-role">{{.Character}}</span>
-                </div>
+                </a>
                 {{end}}
             </div>
         </section>

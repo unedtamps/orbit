@@ -1,5 +1,5 @@
 {{define "head_assets"}}
-<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v={{assetVer}}">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@600;700&family=Archivo:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
@@ -14,7 +14,12 @@
     <header class="site-nav">
         <div class="nav-left">
             <a href="/" class="brand-mark" aria-label="Orbit Home">
-                <span class="brand-ring" aria-hidden="true"></span>
+                <svg width="22" height="22" viewBox="0 0 100 100" aria-hidden="true" style="flex-shrink:0;">
+                    <circle cx="50" cy="50" r="32" fill="none" stroke="currentColor" stroke-width="11"
+                            stroke-dasharray="167.5 33.6" stroke-linecap="butt"
+                            transform="rotate(30 50 50)"/>
+                    <circle cx="82" cy="50" r="6" fill="currentColor"/>
+                </svg>
                 <span>ORBIT</span>
             </a>
             <nav class="nav-links" aria-label="Primary">
@@ -34,19 +39,28 @@
     <div class="search-drawer" x-show="open" x-cloak @click.outside="close()" x-transition>
         <form class="search-drawer-form" action="/search" method="GET">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" style="color: var(--ink-muted); flex-shrink:0;" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-            <input x-ref="searchInput" type="text" name="q" x-model="query" @input="onInput()" class="search-drawer-input" placeholder="Search..." autocomplete="off" required>
+            <input x-ref="searchInput" type="text" name="q" x-model="query" @input="onInput()" class="search-drawer-input" placeholder="Search films, series, actors, directors..." autocomplete="off" required>
+            <input type="hidden" name="type" :value="filter">
             <button type="submit" class="btn-solid btn-sm">Search</button>
             <button type="button" class="trailer-close-btn" @click="close()" aria-label="Close search">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
             </button>
         </form>
+        <div class="search-drawer-filters" role="group" aria-label="Search filter">
+            <button type="button" class="search-filter-pill" :class="{ active: filter === 'all' }" @click="setFilter('all')">All</button>
+            <button type="button" class="search-filter-pill" :class="{ active: filter === 'movie' }" @click="setFilter('movie')">Films</button>
+            <button type="button" class="search-filter-pill" :class="{ active: filter === 'tv' }" @click="setFilter('tv')">Series</button>
+            <button type="button" class="search-filter-pill" :class="{ active: filter === 'actor' }" @click="setFilter('actor')">Actors</button>
+            <button type="button" class="search-filter-pill" :class="{ active: filter === 'director' }" @click="setFilter('director')">Directors</button>
+            <button type="button" class="search-filter-pill" :class="{ active: filter === 'person' }" @click="setFilter('person')">Artists</button>
+        </div>
         <div class="search-suggestions" x-show="suggestions.length > 0">
             <template x-for="item in suggestions" :key="item.media_type + '-' + item.id">
-                <a :href="(item.media_type === 'tv' ? '/tv/' : '/movie/') + item.id" class="suggestion-row">
-                    <img class="suggestion-thumb" :src="item.backdrop_path ? 'https://image.tmdb.org/t/p/w300' + item.backdrop_path : (item.poster_path ? 'https://image.tmdb.org/t/p/w185' + item.poster_path : '/static/favicon.svg')" :alt="item.title || item.name" loading="lazy">
+                <a :href="suggestionHref(item)" class="suggestion-row">
+                    <img class="suggestion-thumb" :class="{ 'suggestion-thumb-person': item.media_type === 'person' }" :src="suggestionThumb(item)" :alt="item.title || item.name" loading="lazy">
                     <div class="suggestion-meta">
                         <span class="suggestion-title" x-text="item.title || item.name"></span>
-                        <span class="suggestion-sub" x-text="(item.media_type === 'tv' ? 'Series' : 'Film') + ((item.release_date || item.first_air_date) ? ' · ' + (item.release_date || item.first_air_date).substring(0, 4) : '')"></span>
+                        <span class="suggestion-sub" x-text="suggestionSub(item)"></span>
                     </div>
                 </a>
             </template>

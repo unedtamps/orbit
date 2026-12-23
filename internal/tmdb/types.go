@@ -11,28 +11,31 @@ const (
 )
 
 type MultiSearchResponse struct {
-	Page            int                `json:"page"`
-	Results         []SearchResult     `json:"results"`
-	TotalPages     int                `json:"total_pages"`
-	TotalResults   int                `json:"total_results"`
+	Page         int            `json:"page"`
+	Results      []SearchResult `json:"results"`
+	TotalPages   int            `json:"total_pages"`
+	TotalResults int            `json:"total_results"`
 }
 
 type SearchResult struct {
-	ID            int      `json:"id"`
-	MediaType     string   `json:"media_type"`
-	Title         string   `json:"title"`
-	Name          string   `json:"name"`
-	Overview      string   `json:"overview"`
-	PosterPath    string   `json:"poster_path"`
-	BackdropPath  string   `json:"backdrop_path"`
-	ReleaseDate   string   `json:"release_date"`
-	FirstAirDate  string   `json:"first_air_date"`
-	VoteAverage   float64  `json:"vote_average"`
-	VoteCount     int      `json:"vote_count"`
-	GenreIDs      []int    `json:"genre_ids"`
-	Popularity    float64  `json:"popularity"`
-	OriginalLanguage string `json:"original_language"`
-	Adult         bool     `json:"adult"`
+	ID                 int            `json:"id"`
+	MediaType          string         `json:"media_type"`
+	Title              string         `json:"title"`
+	Name               string         `json:"name"`
+	Overview           string         `json:"overview"`
+	PosterPath         string         `json:"poster_path"`
+	BackdropPath       string         `json:"backdrop_path"`
+	ProfilePath        string         `json:"profile_path,omitempty"`
+	KnownForDepartment string         `json:"known_for_department,omitempty"`
+	KnownFor           []SearchResult `json:"known_for,omitempty"`
+	ReleaseDate        string         `json:"release_date"`
+	FirstAirDate       string         `json:"first_air_date"`
+	VoteAverage        float64        `json:"vote_average"`
+	VoteCount          int            `json:"vote_count"`
+	GenreIDs           []int          `json:"genre_ids"`
+	Popularity         float64        `json:"popularity"`
+	OriginalLanguage   string         `json:"original_language"`
+	Adult              bool           `json:"adult"`
 }
 
 func (s SearchResult) DisplayTitle() string {
@@ -69,10 +72,20 @@ func (s SearchResult) BackdropURL(size string) string {
 	return ImageBaseURL + "/" + size + s.BackdropPath
 }
 
+func (s SearchResult) ProfileURL(size string) string {
+	if s.ProfilePath == "" {
+		return ""
+	}
+	if size == "" {
+		size = "w185"
+	}
+	return ImageBaseURL + "/" + size + s.ProfilePath
+}
+
 type ReviewResponse struct {
-	ID            int      `json:"id"`
-	Page          int      `json:"page"`
-	Results       []Review `json:"results"`
+	ID           int      `json:"id"`
+	Page         int      `json:"page"`
+	Results      []Review `json:"results"`
 	TotalPages   int      `json:"total_pages"`
 	TotalResults int      `json:"total_results"`
 }
@@ -87,10 +100,10 @@ type Review struct {
 }
 
 type AuthorDetails struct {
-	Name        string   `json:"name"`
-	Username    string   `json:"username"`
-	AvatarPath  string   `json:"avatar_path"`
-	Rating      *float64 `json:"rating"`
+	Name       string   `json:"name"`
+	Username   string   `json:"username"`
+	AvatarPath string   `json:"avatar_path"`
+	Rating     *float64 `json:"rating"`
 }
 
 func (a AuthorDetails) AvatarURL() string {
@@ -215,33 +228,33 @@ func (m MovieDetails) BackdropURL(size string) string {
 }
 
 type TVDetails struct {
-	BackdropPath      string          `json:"backdrop_path"`
-	EpisodeRunTime    []int           `json:"episode_run_time"`
-	FirstAirDate      string          `json:"first_air_date"`
-	Genres            []Genre         `json:"genres"`
-	Homepage          string          `json:"homepage"`
-	ID                int             `json:"id"`
-	InProduction      bool            `json:"in_production"`
-	Languages         []string        `json:"languages"`
-	LastAirDate       string          `json:"last_air_date"`
-	Name              string          `json:"name"`
-	Networks          []Network       `json:"networks"`
-	NumberOfEpisodes  int             `json:"number_of_episodes"`
-	NumberOfSeasons   int             `json:"number_of_seasons"`
-	OriginCountry     []string        `json:"origin_country"`
-	OriginalLanguage  string          `json:"original_language"`
-	OriginalName      string          `json:"original_name"`
-	Overview          string          `json:"overview"`
-	Popularity        float64         `json:"popularity"`
-	PosterPath        string          `json:"poster_path"`
-	Seasons           []Season        `json:"seasons"`
-	Status            string          `json:"status"`
-	Tagline           string          `json:"tagline"`
-	Type              string          `json:"type"`
-	VoteAverage       float64         `json:"vote_average"`
-	VoteCount         int             `json:"vote_count"`
-	Credits           *Credits        `json:"credits,omitempty"`
-	Videos            *VideoResponse  `json:"videos,omitempty"`
+	BackdropPath     string         `json:"backdrop_path"`
+	EpisodeRunTime   []int          `json:"episode_run_time"`
+	FirstAirDate     string         `json:"first_air_date"`
+	Genres           []Genre        `json:"genres"`
+	Homepage         string         `json:"homepage"`
+	ID               int            `json:"id"`
+	InProduction     bool           `json:"in_production"`
+	Languages        []string       `json:"languages"`
+	LastAirDate      string         `json:"last_air_date"`
+	Name             string         `json:"name"`
+	Networks         []Network      `json:"networks"`
+	NumberOfEpisodes int            `json:"number_of_episodes"`
+	NumberOfSeasons  int            `json:"number_of_seasons"`
+	OriginCountry    []string       `json:"origin_country"`
+	OriginalLanguage string         `json:"original_language"`
+	OriginalName     string         `json:"original_name"`
+	Overview         string         `json:"overview"`
+	Popularity       float64        `json:"popularity"`
+	PosterPath       string         `json:"poster_path"`
+	Seasons          []Season       `json:"seasons"`
+	Status           string         `json:"status"`
+	Tagline          string         `json:"tagline"`
+	Type             string         `json:"type"`
+	VoteAverage      float64        `json:"vote_average"`
+	VoteCount        int            `json:"vote_count"`
+	Credits          *Credits       `json:"credits,omitempty"`
+	Videos           *VideoResponse `json:"videos,omitempty"`
 }
 
 func (t TVDetails) TrailerKey() string {
@@ -358,16 +371,16 @@ func (s SeasonDetails) PosterURL(size string) string {
 }
 
 type Episode struct {
-	ID               int     `json:"id"`
-	Name             string  `json:"name"`
-	Overview         string  `json:"overview"`
-	AirDate          string  `json:"air_date"`
-	EpisodeNumber    int     `json:"episode_number"`
-	SeasonNumber     int     `json:"season_number"`
-	StillPath        string  `json:"still_path"`
-	VoteAverage      float64 `json:"vote_average"`
-	VoteCount        int     `json:"vote_count"`
-	Runtime          int     `json:"runtime"`
+	ID            int     `json:"id"`
+	Name          string  `json:"name"`
+	Overview      string  `json:"overview"`
+	AirDate       string  `json:"air_date"`
+	EpisodeNumber int     `json:"episode_number"`
+	SeasonNumber  int     `json:"season_number"`
+	StillPath     string  `json:"still_path"`
+	VoteAverage   float64 `json:"vote_average"`
+	VoteCount     int     `json:"vote_count"`
+	Runtime       int     `json:"runtime"`
 }
 
 type VideoResponse struct {

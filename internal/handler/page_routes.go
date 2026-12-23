@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -65,6 +66,41 @@ func (h *Handler) DirectorPage(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := h.template.ExecuteTemplate(w, "director_detail.html", data); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
+}
+
+func (h *Handler) PersonPage(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(chi.URLParam(r, "id"))
+	if err != nil || id <= 0 {
+		http.Error(w, "Invalid person ID", http.StatusBadRequest)
+		return
+	}
+
+	person, err := h.tmdb.GetPersonDetails(id)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Failed to fetch person: %v", err), http.StatusBadGateway)
+		return
+	}
+	filmography, err := h.tmdb.GetCombinedCredits(id)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Failed to fetch filmography: %v", err), http.StatusBadGateway)
+		return
+	}
+
+	totalCredits := len(filmography.Acting) + len(filmography.Directing) + len(filmography.Crew)
+	if strings.Contains(strings.ToLower(person.KnownForDepartment), "act") && len(filmography.Acting) > 0 {
+		totalCredits = len(filmography.Acting)
+	}
+
+	data := map[string]interface{}{
+		"ActiveNav":    "browse",
+		"Person":       person,
+		"Filmography":  filmography,
+		"TotalCredits": totalCredits,
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := h.template.ExecuteTemplate(w, "person_detail.html", data); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
 }
@@ -161,10 +197,10 @@ func (h *Handler) SeasonPage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	data := map[string]interface{}{
-		"TVName":  tv.Name,
-		"TVID":    tvID,
-		"Season":  season,
-		"IsHome":  false,
+		"TVName": tv.Name,
+		"TVID":   tvID,
+		"Season": season,
+		"IsHome": false,
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

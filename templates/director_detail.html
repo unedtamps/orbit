@@ -28,6 +28,7 @@
                     <span>{{len .Films}} films</span>
                     {{if .Person.PlaceOfBirth}}<span>{{.Person.PlaceOfBirth}}</span>{{end}}
                     {{if .Person.Birthday}}<span>Born {{.Person.Birthday}}</span>{{end}}
+                    <a href="/person/{{.Person.ID}}" style="color:var(--ink); text-decoration:underline;">Full filmography</a>
                 </div>
                 {{if .Person.Biography}}
                 <div x-data="{ expanded: false }">

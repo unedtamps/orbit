@@ -48,12 +48,13 @@ func cleanTMDBError(err error) string {
 
 // Search godoc
 //
-//	@Summary		Search Movies & TV Shows (TMDB)
-//	@Description	Multi-search TMDB for movies and TV shows by text query to obtain TMDB IDs and metadata.
+//	@Summary		Search Movies, TV Shows & People (TMDB)
+//	@Description	Search TMDB for movies, TV shows, and people by text query to obtain TMDB IDs and metadata. Use the optional type parameter to restrict results.
 //	@Tags			tmdb
 //	@Produce		json
 //	@Param			q		query		string	true	"Search query"
 //	@Param			page	query		int		false	"Page number (default 1)"
+//	@Param			type	query		string	false	"Result type: all (default), movie, tv, or person"
 //	@Success		200		{object}	tmdb.MultiSearchResponse
 //	@Failure		400		{object}	map[string]string
 //	@Failure		502		{object}	map[string]string
@@ -70,7 +71,46 @@ func (h *TMDBHandler) Search(w http.ResponseWriter, r *http.Request) {
 		page = 1
 	}
 
-	result, err := h.client.MultiSearch(query, page)
+	searchType := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("type")))
+
+	var (
+		result *tmdb.MultiSearchResponse
+		err    error
+	)
+	switch searchType {
+	case "movie":
+		result, err = h.client.SearchMovies(query, page)
+		if err == nil && result != nil {
+			for i := range result.Results {
+				if result.Results[i].MediaType == "" {
+					result.Results[i].MediaType = "movie"
+				}
+			}
+		}
+	case "tv":
+		result, err = h.client.SearchTV(query, page)
+		if err == nil && result != nil {
+			for i := range result.Results {
+				if result.Results[i].MediaType == "" {
+					result.Results[i].MediaType = "tv"
+				}
+			}
+		}
+	case "person":
+		result, err = h.client.SearchPeople(query, page)
+		if err == nil && result != nil {
+			for i := range result.Results {
+				if result.Results[i].MediaType == "" {
+					result.Results[i].MediaType = "person"
+				}
+			}
+		}
+	case "", "all":
+		result, err = h.client.MultiSearch(query, page)
+	default:
+		writeJSONError(w, "invalid type parameter; expected all, movie, tv, or person", http.StatusBadRequest)
+		return
+	}
 	if err != nil {
 		log.Printf("TMDB search error: %v", err)
 		writeJSONError(w, cleanTMDBError(err), http.StatusBadGateway)

@@ -1,0 +1,131 @@
+{{define "person_detail.html"}}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{.Person.Name}} — Filmography — Orbit</title>
+    {{template "head_assets" .}}
+</head>
+<body>
+    {{template "site_nav" .}}
+
+    <main class="page-shell" x-data="personFilmography({{.Person.ID}})" data-department="{{.Person.KnownForDepartment}}" x-init="init()">
+        <a href="/" class="back-link">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg>
+            <span>Back to Catalog</span>
+        </a>
+
+        <section class="director-hero">
+            <div class="director-portrait">
+                {{if .Person.ProfilePath}}
+                <img src="https://image.tmdb.org/t/p/w500{{.Person.ProfilePath}}" alt="{{.Person.Name}}">
+                {{else}}
+                <div class="director-portrait-fallback">
+                    <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></svg>
+                </div>
+                {{end}}
+            </div>
+            <div>
+                <h1 class="detail-title">{{.Person.Name}}</h1>
+                <div class="detail-meta-bar">
+                    {{if .Person.KnownForDepartment}}<span>{{.Person.KnownForDepartment}}</span>{{end}}
+                    <span>{{if eq .TotalCredits 1}}1 credit{{else}}{{.TotalCredits}} credits{{end}}</span>
+                    {{if .Person.PlaceOfBirth}}<span>{{.Person.PlaceOfBirth}}</span>{{end}}
+                    {{if .Person.Birthday}}<span>Born {{.Person.Birthday}}</span>{{end}}
+                    {{if .Person.Deathday}}<span>Died {{.Person.Deathday}}</span>{{end}}
+                </div>
+                {{if .Person.Biography}}
+                <div x-data="{ expanded: false }">
+                    <p class="director-bio" :class="{ clamped: !expanded }">{{.Person.Biography}}</p>
+                    {{if gt (len .Person.Biography) 360}}
+                    <button type="button" class="bio-toggle" @click="expanded = !expanded" x-text="expanded ? 'Less' : 'More'"></button>
+                    {{end}}
+                </div>
+                {{end}}
+            </div>
+        </section>
+
+        <section>
+            <h2 class="section-heading">Filmography</h2>
+            <noscript><div class="empty-state">Enable JavaScript to view the filmography.</div></noscript>
+
+            <div class="person-controls" x-show="!loading && !error" x-cloak>
+                <div class="shelf-tabs person-role-tabs" role="tablist" aria-label="Type" x-show="isActor">
+                    <button type="button" class="shelf-tab" role="tab" x-show="mediaCount('movie') > 0"
+                            :class="{ active: mediaFilter === 'movie' }" :aria-selected="mediaFilter === 'movie'"
+                            @click="mediaFilter = 'movie'">Films (<span x-text="mediaCount('movie')"></span>)</button>
+                    <button type="button" class="shelf-tab" role="tab" x-show="mediaCount('tv') > 0"
+                            :class="{ active: mediaFilter === 'tv' }" :aria-selected="mediaFilter === 'tv'"
+                            @click="mediaFilter = 'tv'">Series (<span x-text="mediaCount('tv')"></span>)</button>
+                </div>
+                <div class="shelf-tabs person-role-tabs" role="tablist" aria-label="Credit type" x-show="!isActor">
+                    <button type="button" class="shelf-tab" role="tab" x-show="tabCount('acting') > 0"
+                            :class="{ active: roleTab === 'acting' }" :aria-selected="roleTab === 'acting'"
+                            @click="roleTab = 'acting'">Acting (<span x-text="tabCount('acting')"></span>)</button>
+                    <button type="button" class="shelf-tab" role="tab" x-show="tabCount('directing') > 0"
+                            :class="{ active: roleTab === 'directing' }" :aria-selected="roleTab === 'directing'"
+                            @click="roleTab = 'directing'">Directing (<span x-text="tabCount('directing')"></span>)</button>
+                    <button type="button" class="shelf-tab" role="tab" x-show="tabCount('crew') > 0"
+                            :class="{ active: roleTab === 'crew' }" :aria-selected="roleTab === 'crew'"
+                            @click="roleTab = 'crew'">Crew (<span x-text="tabCount('crew')"></span>)</button>
+                </div>
+                <div class="person-controls-right">
+                    <div class="person-media-filters" role="group" aria-label="Filter credits by medium" x-show="!isActor">
+                        <button type="button" class="person-media-btn" :class="{ active: mediaFilter === 'all' }" @click="mediaFilter = 'all'">All</button>
+                        <button type="button" class="person-media-btn" :class="{ active: mediaFilter === 'movie' }" @click="mediaFilter = 'movie'">Films</button>
+                        <button type="button" class="person-media-btn" :class="{ active: mediaFilter === 'tv' }" @click="mediaFilter = 'tv'">Series</button>
+                    </div>
+                    <label class="person-sort">
+                        <span class="person-sort-label">Sort</span>
+                        <select class="person-sort-select" x-model="sortBy" aria-label="Sort credits">
+                            <option value="popular">Popular</option>
+                            <option value="newest">Newest</option>
+                            <option value="rating">Rating</option>
+                            <option value="oldest">Oldest</option>
+                        </select>
+                    </label>
+                </div>
+            </div>
+
+            <div class="still-grid" x-show="loading">
+                <template x-for="n in 8" :key="n">
+                    <div class="still-card">
+                        <div class="still-frame skeleton-box"></div>
+                        <div class="still-caption">
+                            <span class="still-title">&#8203;</span>
+                        </div>
+                    </div>
+                </template>
+            </div>
+
+            <div class="empty-state" x-show="!loading && error" x-text="error"></div>
+
+            <div class="empty-state" x-show="!loading && !error && filteredCredits.length === 0" x-cloak>
+                No credits for this filter.
+            </div>
+
+            <div class="still-grid" x-show="!loading && !error && filteredCredits.length > 0" x-cloak>
+                <template x-for="(item, idx) in filteredCredits" :key="roleTab + '-' + mediaFilter + '-' + idx + '-' + item.id">
+                    <a :href="itemHref(item)" class="still-card"
+                       :data-preview-type="item.media_type === 'tv' ? 'tv' : 'movie'"
+                       :data-preview-id="item.id">
+                        <div class="still-frame">
+                            <img :src="stillURL(item)" :alt="item.title || item.name || ''" loading="lazy">
+                            <span class="still-badge" x-show="item.vote_average > 0" x-text="(item.vote_average || 0).toFixed(1)"></span>
+                        </div>
+                        <div class="still-caption">
+                            <span class="still-title" x-text="item.title || item.name"></span>
+                            <span class="still-sub" x-text="creditSub(item)"></span>
+                            <span class="still-role" x-show="roleLabel(item)" x-text="roleLabel(item)"></span>
+                        </div>
+                    </a>
+                </template>
+            </div>
+        </section>
+    </main>
+
+    {{template "site_footer" .}}
+</body>
+</html>
+{{end}}

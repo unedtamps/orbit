@@ -131,3 +131,118 @@ func TestCatalogHomeShelfAndDirectorEndpoints(t *testing.T) {
 		t.Fatalf("expected 2nd preview call to hit cache")
 	}
 }
+
+func TestPersonAndTypedSearchEndpoints(t *testing.T) {
+	var tmdbHits atomic.Int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tmdbHits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/person/525/combined_credits":
+			_, _ = w.Write([]byte(`{
+				"cast": [
+					{"id": 1, "media_type": "movie", "title": "Movie A", "poster_path": "/a.jpg", "vote_count": 10, "popularity": 5}
+				],
+				"crew": [
+					{"id": 2, "media_type": "movie", "title": "Directed Film", "job": "Director", "poster_path": "/b.jpg", "vote_count": 20, "popularity": 6}
+				]
+			}`))
+		case r.URL.Path == "/person/525":
+			_, _ = w.Write([]byte(`{"id":525,"name":"Christopher Nolan","profile_path":"/nolan.jpg"}`))
+		case r.URL.Path == "/search/person":
+			_, _ = w.Write([]byte(`{"page":1,"results":[{"id":525,"name":"Christopher Nolan","profile_path":"/nolan.jpg","known_for_department":"Directing"}]}`))
+		case r.URL.Path == "/search/movie":
+			_, _ = w.Write([]byte(`{"page":1,"results":[{"id":101,"title":"Inception"}]}`))
+		case r.URL.Path == "/search/tv":
+			_, _ = w.Write([]byte(`{"page":1,"results":[{"id":303,"name":"Severance"}]}`))
+		case r.URL.Path == "/search/multi":
+			_, _ = w.Write([]byte(`{"page":1,"results":[{"id":101,"title":"Inception","media_type":"movie"}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	tmdbH := NewTMDBHandler(tmdb.NewClientWithBaseURL("k", srv.URL))
+
+	r := chi.NewRouter()
+	r.Get("/api/person/{id}", tmdbH.GetPerson)
+	r.Get("/api/search", tmdbH.Search)
+
+	// 1. Person endpoint returns bio plus grouped filmography and caches.
+	recPerson := httptest.NewRecorder()
+	r.ServeHTTP(recPerson, httptest.NewRequest(http.MethodGet, "/api/person/525", nil))
+	if recPerson.Code != http.StatusOK {
+		t.Fatalf("person status = %d, body = %s", recPerson.Code, recPerson.Body.String())
+	}
+	var person PersonResponse
+	if err := json.Unmarshal(recPerson.Body.Bytes(), &person); err != nil {
+		t.Fatalf("unmarshal person: %v", err)
+	}
+	if person.Person == nil || person.Person.Name != "Christopher Nolan" {
+		t.Fatalf("unexpected person payload: %s", recPerson.Body.String())
+	}
+	if len(person.Acting) != 1 || len(person.Directing) != 1 || len(person.Crew) != 0 {
+		t.Fatalf("unexpected filmography groups: %s", recPerson.Body.String())
+	}
+	if person.Directing[0].Title != "Directed Film" {
+		t.Errorf("unexpected directing entry: %+v", person.Directing[0])
+	}
+
+	hitsAfterPerson := tmdbHits.Load()
+	recPerson2 := httptest.NewRecorder()
+	r.ServeHTTP(recPerson2, httptest.NewRequest(http.MethodGet, "/api/person/525", nil))
+	if recPerson2.Code != http.StatusOK || tmdbHits.Load() != hitsAfterPerson {
+		t.Fatalf("expected 2nd person call to hit cache (new hits=%d)", tmdbHits.Load()-hitsAfterPerson)
+	}
+
+	// 2. type=person routes to /search/person and backfills media_type.
+	recSearchPerson := httptest.NewRecorder()
+	r.ServeHTTP(recSearchPerson, httptest.NewRequest(http.MethodGet, "/api/search?q=nolan&type=person", nil))
+	if recSearchPerson.Code != http.StatusOK {
+		t.Fatalf("search person status = %d, body = %s", recSearchPerson.Code, recSearchPerson.Body.String())
+	}
+	var personSearch tmdb.MultiSearchResponse
+	if err := json.Unmarshal(recSearchPerson.Body.Bytes(), &personSearch); err != nil {
+		t.Fatalf("unmarshal person search: %v", err)
+	}
+	if len(personSearch.Results) != 1 || personSearch.Results[0].MediaType != "person" {
+		t.Fatalf("expected person media_type backfill, got %+v", personSearch.Results)
+	}
+
+	// 3. type=movie routes to /search/movie and backfills media_type.
+	recSearchMovie := httptest.NewRecorder()
+	r.ServeHTTP(recSearchMovie, httptest.NewRequest(http.MethodGet, "/api/search?q=inception&type=movie", nil))
+	if recSearchMovie.Code != http.StatusOK {
+		t.Fatalf("search movie status = %d, body = %s", recSearchMovie.Code, recSearchMovie.Body.String())
+	}
+	var movieSearch tmdb.MultiSearchResponse
+	if err := json.Unmarshal(recSearchMovie.Body.Bytes(), &movieSearch); err != nil {
+		t.Fatalf("unmarshal movie search: %v", err)
+	}
+	if len(movieSearch.Results) != 1 || movieSearch.Results[0].MediaType != "movie" {
+		t.Fatalf("expected movie media_type backfill, got %+v", movieSearch.Results)
+	}
+
+	// 4. type=tv routes to /search/tv and backfills media_type.
+	recSearchTV := httptest.NewRecorder()
+	r.ServeHTTP(recSearchTV, httptest.NewRequest(http.MethodGet, "/api/search?q=severance&type=tv", nil))
+	if recSearchTV.Code != http.StatusOK {
+		t.Fatalf("search tv status = %d, body = %s", recSearchTV.Code, recSearchTV.Body.String())
+	}
+	var tvSearch tmdb.MultiSearchResponse
+	if err := json.Unmarshal(recSearchTV.Body.Bytes(), &tvSearch); err != nil {
+		t.Fatalf("unmarshal tv search: %v", err)
+	}
+	if len(tvSearch.Results) != 1 || tvSearch.Results[0].MediaType != "tv" {
+		t.Fatalf("expected tv media_type backfill, got %+v", tvSearch.Results)
+	}
+
+	// 5. Invalid type returns 400.
+	recInvalid := httptest.NewRecorder()
+	r.ServeHTTP(recInvalid, httptest.NewRequest(http.MethodGet, "/api/search?q=x&type=show", nil))
+	if recInvalid.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid type, got %d", recInvalid.Code)
+	}
+}

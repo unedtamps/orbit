@@ -132,6 +132,13 @@ type DirectorResponse struct {
 	Films  []tmdb.SearchResult `json:"films"`
 }
 
+type PersonResponse struct {
+	Person    *tmdb.PersonDetails `json:"person"`
+	Acting    []tmdb.PersonCredit `json:"acting"`
+	Directing []tmdb.PersonCredit `json:"directing"`
+	Crew      []tmdb.PersonCredit `json:"crew"`
+}
+
 type timedEntry struct {
 	data      any
 	expiresAt time.Time
@@ -426,6 +433,43 @@ func (h *TMDBHandler) GetDirector(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := DirectorResponse{Person: person, Films: films}
+	h.catalogCache.set(cacheKey, resp, catalogCacheTTL)
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(resp)
+}
+
+func (h *TMDBHandler) GetPerson(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(chi.URLParam(r, "id"))
+	if err != nil || id <= 0 {
+		writeJSONError(w, "invalid person id", http.StatusBadRequest)
+		return
+	}
+
+	cacheKey := fmt.Sprintf("person:%d", id)
+	if v, ok := h.catalogCache.get(cacheKey); ok {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(v)
+		return
+	}
+
+	person, err := h.client.GetPersonDetails(id)
+	if err != nil {
+		writeJSONError(w, cleanTMDBError(err), http.StatusBadGateway)
+		return
+	}
+	filmography, err := h.client.GetCombinedCredits(id)
+	if err != nil {
+		writeJSONError(w, cleanTMDBError(err), http.StatusBadGateway)
+		return
+	}
+
+	resp := PersonResponse{
+		Person:    person,
+		Acting:    filmography.Acting,
+		Directing: filmography.Directing,
+		Crew:      filmography.Crew,
+	}
 	h.catalogCache.set(cacheKey, resp, catalogCacheTTL)
 
 	w.Header().Set("Content-Type", "application/json")
