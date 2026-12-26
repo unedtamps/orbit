@@ -246,3 +246,181 @@ func TestPersonAndTypedSearchEndpoints(t *testing.T) {
 		t.Fatalf("expected 400 for invalid type, got %d", recInvalid.Code)
 	}
 }
+
+func TestDirectorsEndpointAndEssentialClassicsShelf(t *testing.T) {
+	var tmdbHits atomic.Int32
+	var active atomic.Int32
+	var maxActive atomic.Int32
+	var sawClassicsQuery atomic.Bool
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cur := active.Add(1)
+		defer active.Add(-1)
+		for {
+			prev := maxActive.Load()
+			if cur <= prev || maxActive.CompareAndSwap(prev, cur) {
+				break
+			}
+		}
+
+		tmdbHits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/discover/movie":
+			q := r.URL.Query()
+			if q.Get("primary_release_date.lte") == "1990-12-31" && q.Get("sort_by") == "vote_average.desc" && q.Get("vote_count.gte") == "500" {
+				sawClassicsQuery.Store(true)
+			}
+			_, _ = w.Write([]byte(`{"page":1,"total_pages":5,"results":[{"id":346,"title":"Seven Samurai","overview":"A samurai tale.","backdrop_path":"/ss.jpg","release_date":"1954-04-26","vote_average":8.5}]}`))
+		case strings.HasPrefix(r.URL.Path, "/person/") && strings.HasSuffix(r.URL.Path, "/movie_credits"):
+			_, _ = w.Write([]byte(`{"crew":[{"id":346,"title":"Seven Samurai","job":"Director","backdrop_path":"/ss.jpg","release_date":"1954-04-26","popularity":50}]}`))
+		case strings.HasPrefix(r.URL.Path, "/person/"):
+			_, _ = w.Write([]byte(`{"id":5026,"name":"Akira Kurosawa","profile_path":"/ak.jpg"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	tmdbH := NewTMDBHandler(tmdb.NewClientWithBaseURL("k", srv.URL))
+
+	r := chi.NewRouter()
+	r.Get("/api/directors", tmdbH.GetDirectors)
+	r.Get("/api/catalog/shelf/{slug}", tmdbH.GetShelf)
+
+	// 1. Verify essential-classics shelf exists and sends expected discover params.
+	recShelf := httptest.NewRecorder()
+	r.ServeHTTP(recShelf, httptest.NewRequest(http.MethodGet, "/api/catalog/shelf/essential-classics?page=1", nil))
+	if recShelf.Code != http.StatusOK {
+		t.Fatalf("essential-classics status = %d, body = %s", recShelf.Code, recShelf.Body.String())
+	}
+	if !sawClassicsQuery.Load() {
+		t.Fatalf("expected essential-classics TMDB discover params to be sent")
+	}
+
+	// 2. GET /api/directors returns all directors with era metadata and caches.
+	recAll := httptest.NewRecorder()
+	r.ServeHTTP(recAll, httptest.NewRequest(http.MethodGet, "/api/directors", nil))
+	if recAll.Code != http.StatusOK {
+		t.Fatalf("directors status = %d, body = %s", recAll.Code, recAll.Body.String())
+	}
+	var all []DirectorCard
+	if err := json.Unmarshal(recAll.Body.Bytes(), &all); err != nil {
+		t.Fatalf("unmarshal all directors: %v", err)
+	}
+	if len(all) != len(allDirectors) {
+		t.Fatalf("expected %d directors, got %d", len(allDirectors), len(all))
+	}
+	if maxActive.Load() > 8 {
+		t.Fatalf("expected bounded concurrency <= 8, observed %d", maxActive.Load())
+	}
+	for _, d := range all {
+		if d.Era != "classic" && d.Era != "contemporary" {
+			t.Fatalf("unexpected era %q on director %s (%d)", d.Era, d.Name, d.ID)
+		}
+		if d.ProfilePath == "" || d.BackdropPath == "" || d.FilmCount != 1 {
+			t.Fatalf("director card not enriched: %+v", d)
+		}
+	}
+
+	hitsAfterAll := tmdbHits.Load()
+
+	// 3. ?era=all, ?era=classic, and ?era=contemporary all hit cache (0 new TMDB requests).
+	recEraAll := httptest.NewRecorder()
+	r.ServeHTTP(recEraAll, httptest.NewRequest(http.MethodGet, "/api/directors?era=all", nil))
+	if recEraAll.Code != http.StatusOK {
+		t.Fatalf("directors?era=all status = %d", recEraAll.Code)
+	}
+
+	recClassic := httptest.NewRecorder()
+	r.ServeHTTP(recClassic, httptest.NewRequest(http.MethodGet, "/api/directors?era=classic", nil))
+	if recClassic.Code != http.StatusOK {
+		t.Fatalf("directors?era=classic status = %d", recClassic.Code)
+	}
+	var classics []DirectorCard
+	if err := json.Unmarshal(recClassic.Body.Bytes(), &classics); err != nil {
+		t.Fatalf("unmarshal classics: %v", err)
+	}
+	if len(classics) == 0 {
+		t.Fatalf("expected classic directors")
+	}
+	for _, d := range classics {
+		if d.Era != "classic" {
+			t.Fatalf("expected era=classic, got %+v", d)
+		}
+	}
+
+	recContemp := httptest.NewRecorder()
+	r.ServeHTTP(recContemp, httptest.NewRequest(http.MethodGet, "/api/directors?era=contemporary", nil))
+	if recContemp.Code != http.StatusOK {
+		t.Fatalf("directors?era=contemporary status = %d", recContemp.Code)
+	}
+	var contemp []DirectorCard
+	if err := json.Unmarshal(recContemp.Body.Bytes(), &contemp); err != nil {
+		t.Fatalf("unmarshal contemporary: %v", err)
+	}
+	if len(contemp) == 0 {
+		t.Fatalf("expected contemporary directors")
+	}
+	for _, d := range contemp {
+		if d.Era != "contemporary" {
+			t.Fatalf("expected era=contemporary, got %+v", d)
+		}
+	}
+
+	if len(classics)+len(contemp) != len(all) {
+		t.Fatalf("expected classic (%d) + contemporary (%d) = all (%d)", len(classics), len(contemp), len(all))
+	}
+	if tmdbHits.Load() != hitsAfterAll {
+		t.Fatalf("expected 0 new TMDB calls on cached /api/directors queries, got %d", tmdbHits.Load()-hitsAfterAll)
+	}
+
+	// 4. Invalid era returns 400.
+	recBad := httptest.NewRecorder()
+	r.ServeHTTP(recBad, httptest.NewRequest(http.MethodGet, "/api/directors?era=silent", nil))
+	if recBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid era, got %d", recBad.Code)
+	}
+}
+
+func TestDirectorsDynamicDiscoverPage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/discover/movie":
+			_, _ = w.Write([]byte(`{"page":1,"total_pages":10,"results":[
+				{"id":9001,"title":"L'Atalante","release_date":"1934-09-14","backdrop_path":"/at.jpg"},
+				{"id":9002,"title":"Seven Samurai","release_date":"1954-04-26","backdrop_path":"/ss.jpg"}
+			]}`))
+		case r.URL.Path == "/movie/9001":
+			_, _ = w.Write([]byte(`{"id":9001,"title":"L'Atalante","release_date":"1934-09-14","backdrop_path":"/at.jpg","credits":{"crew":[
+				{"id":99991,"name":"Jean Vigo","job":"Director","profile_path":"/vigo.jpg"}
+			]}}`))
+		case r.URL.Path == "/movie/9002":
+			_, _ = w.Write([]byte(`{"id":9002,"title":"Seven Samurai","release_date":"1954-04-26","backdrop_path":"/ss.jpg","credits":{"crew":[
+				{"id":5026,"name":"Akira Kurosawa","job":"Director","profile_path":"/ak.jpg"}
+			]}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	tmdbH := NewTMDBHandler(tmdb.NewClientWithBaseURL("k", srv.URL))
+	r := chi.NewRouter()
+	r.Get("/api/directors", tmdbH.GetDirectors)
+
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/directors?era=classic&page=2", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("discover directors page 2 status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var got []DirectorCard
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	// Akira Kurosawa (5026) is deduplicated against curated allDirectors; Jean Vigo (99991) is returned!
+	if len(got) != 1 || got[0].ID != 99991 || got[0].Name != "Jean Vigo" || got[0].Era != "classic" {
+		t.Fatalf("unexpected discovered directors: %+v", got)
+	}
+}

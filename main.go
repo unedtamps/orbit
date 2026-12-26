@@ -76,7 +76,8 @@ func main() {
 		fileServer.ServeHTTP(w, r)
 	}))
 
-	r.Get("/", h.Index)
+	r.Get("/", h.Landing)
+	r.Get("/catalog", h.Index)
 	r.Get("/browse", h.BrowsePage)
 	r.Get("/browse/{slug}", h.BrowsePage)
 	r.Get("/director/{id}", h.DirectorPage)
@@ -88,6 +89,7 @@ func main() {
 
 	r.Get("/api/catalog/home", tmdbH.GetHomeCatalog)
 	r.Get("/api/catalog/shelf/{slug}", tmdbH.GetShelf)
+	r.Get("/api/directors", tmdbH.GetDirectors)
 	r.Get("/api/director/{id}", tmdbH.GetDirector)
 	r.Get("/api/person/{id}", tmdbH.GetPerson)
 	r.Get("/api/preview/{type}/{id}", tmdbH.GetPreviewVideo)

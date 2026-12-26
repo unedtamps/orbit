@@ -1,0 +1,183 @@
+{{define "landing.html"}}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Orbit</title>
+    {{template "head_assets" .}}
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/css/landing.css?v={{assetVer}}">
+    <script src="/static/js/landing.js?v={{assetVer}}"></script>
+</head>
+<body>
+    {{template "site_nav" .}}
+
+    <main class="landing" x-data="landingPage()" x-init="init()" @keydown.window="handleHeroKey($event)">
+
+        <!-- ── Band I · Cinema Masthead (Obsidian) ──────────────────── -->
+        <section class="lp-hero" aria-label="Featured"
+                 @mouseenter="heroPaused = true"
+                 @mouseleave="heroPaused = false">
+            <div class="lp-hero-frames" aria-hidden="true">
+                <template x-for="(s, idx) in heroSlides" :key="'hero-' + s.id">
+                    <img class="lp-hero-frame" :class="{ 'is-active': idx === activeHero }"
+                         :src="backdropURL(s, 'w1280')" alt="">
+                </template>
+            </div>
+            <div class="lp-hero-scrim" aria-hidden="true"></div>
+
+            <div class="lp-shell lp-hero-inner">
+                <div class="lp-hero-top">
+                    <span class="lp-edition tabular" x-text="'NO. ' + padNum(activeHero + 1, 2)">NO. 01</span>
+                    <span class="lp-edition-rule" aria-hidden="true"></span>
+                    <span class="lp-edition lp-edition-muted">ORBIT</span>
+                </div>
+
+                <div class="lp-hero-foot">
+                    <div class="lp-hero-body">
+                        <h1 class="lp-hero-title" x-text="activeFilm.title || 'Orbit'">Orbit</h1>
+                        <div class="lp-hero-meta tabular" x-show="itemYear(activeFilm) || activeFilm.vote_average">
+                            <span x-show="itemYear(activeFilm)" x-text="itemYear(activeFilm)"></span>
+                            <span aria-hidden="true" x-show="itemYear(activeFilm) && activeFilm.vote_average">·</span>
+                            <span x-show="activeFilm.vote_average" x-text="activeFilm.vote_average ? activeFilm.vote_average.toFixed(1) : ''"></span>
+                        </div>
+                        <div class="lp-hero-actions">
+                            <a href="/catalog" class="lp-btn lp-btn-solid">Enter Catalog</a>
+                            <a :href="activeFilm.id ? itemHref(activeFilm) : '/catalog'" class="lp-btn lp-btn-outline">View Film</a>
+                        </div>
+                    </div>
+
+                    <div class="lp-hero-switcher" role="tablist" aria-label="Featured">
+                        <template x-for="(s, idx) in heroSlides" :key="'sw-' + s.id">
+                            <button type="button" class="lp-switch" role="tab"
+                                    :class="{ 'is-active': idx === activeHero, 'is-paused': heroPaused }"
+                                    :aria-selected="idx === activeHero"
+                                    :aria-label="s.title"
+                                    @click="setHero(idx)">
+                                <span class="lp-switch-num tabular" x-text="padNum(idx + 1, 2)"></span>
+                                <span class="lp-switch-bar" aria-hidden="true">
+                                    <span class="lp-switch-fill"></span>
+                                </span>
+                            </button>
+                        </template>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ── Band II · Archival Spine Wall (Ivory Paper) ──────────── -->
+        <section class="lp-band-ivory lp-spine-wall" aria-label="Essential collection" data-reveal>
+            <div class="lp-shell lp-band-head">
+                <h2 class="lp-serif-heading">The Collection</h2>
+                <a href="/catalog" class="lp-ulink lp-ulink-dark">Enter Catalog →</a>
+            </div>
+
+            <div class="lp-marquee" x-show="spines.length > 0" x-cloak aria-label="Film gallery">
+                <div class="lp-marquee-track">
+                    <template x-for="(item, idx) in marqueeSpines" :key="'spine-' + idx + '-' + item.id">
+                        <a class="lp-spine-card" :href="itemHref(item)">
+                            <div class="lp-spine-frame">
+                                <img :src="posterURL(item)" :alt="item.title" loading="lazy">
+                                <span class="lp-spine-num tabular" x-text="padNum((idx % spines.length) + 1, 3)"></span>
+                            </div>
+                            <div class="lp-spine-caption">
+                                <span class="lp-spine-title" x-text="item.title"></span>
+                                <span class="lp-spine-year tabular" x-text="itemYear(item)"></span>
+                            </div>
+                        </a>
+                    </template>
+                </div>
+            </div>
+
+            <div class="lp-shell" x-show="error && !loading" x-cloak>
+                <p class="lp-error" x-text="error"></p>
+            </div>
+        </section>
+
+        <!-- ── Band III · Highest Rated & Directors (Obsidian) ──────── -->
+        <section class="lp-band-dark lp-showcase" aria-label="Highest rated and directors" data-reveal>
+            <div class="lp-shell lp-showcase-grid">
+                <div class="lp-feature" x-show="topFilm" x-cloak>
+                    <div class="lp-sub-head">
+                        <span class="lp-eyebrow">Highest Rated</span>
+                        <span class="lp-eyebrow tabular" x-show="topFilm && topFilm.vote_average"
+                              x-text="topFilm && topFilm.vote_average ? topFilm.vote_average.toFixed(1) : ''"></span>
+                    </div>
+                    <a class="lp-feature-card" :href="topFilm ? itemHref(topFilm) : '/catalog'">
+                        <div class="lp-feature-frame">
+                            <img :src="topFilm ? backdropURL(topFilm, 'w1280') : blankPixel"
+                                 :alt="topFilm ? topFilm.title : ''" loading="lazy">
+                        </div>
+                        <div class="lp-feature-meta">
+                            <h2 class="lp-feature-title" x-text="topFilm ? topFilm.title : ''"></h2>
+                            <span class="lp-feature-year tabular" x-text="topFilm ? itemYear(topFilm) : ''"></span>
+                        </div>
+                    </a>
+                </div>
+
+                <div class="lp-directors-col">
+                    <div class="lp-sub-head">
+                        <span class="lp-eyebrow">Directors</span>
+                        <a href="/browse" class="lp-ulink">Browse →</a>
+                    </div>
+                    <div class="lp-director-grid">
+                        <template x-for="(d, idx) in directors" :key="'dir-' + d.id">
+                            <a class="lp-director-card" :href="directorHref(d)">
+                                <div class="lp-director-frame">
+                                    <img :src="directorURL(d) || blankPixel" :alt="d.name" loading="lazy">
+                                </div>
+                                <div class="lp-director-meta">
+                                    <span class="lp-director-name" x-text="d.name"></span>
+                                    <span class="lp-director-idx tabular" x-text="padNum(idx + 1, 2)"></span>
+                                </div>
+                            </a>
+                        </template>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ── Band IV · Programs & Colophon (Ivory Paper) ──────────── -->
+        <section class="lp-band-ivory lp-programs-band" aria-label="Programs" data-reveal>
+            <div class="lp-shell">
+                <div class="lp-band-head lp-programs-head">
+                    <h2 class="lp-serif-heading">Programs</h2>
+                    <a href="/browse" class="lp-ulink lp-ulink-dark">All Programs →</a>
+                </div>
+
+                <div class="lp-programs-grid">
+                    <template x-for="(p, idx) in programs" :key="'prog-' + p.slug">
+                        <a class="lp-program-card" :href="p.href">
+                            <div class="lp-program-frame">
+                                <img :src="p.still || blankPixel" :alt="p.leadTitle || p.title" loading="lazy">
+                                <span class="lp-program-rating tabular" x-show="p.rating" x-text="p.rating"></span>
+                            </div>
+                            <div class="lp-program-copy">
+                                <div class="lp-program-row">
+                                    <h3 class="lp-program-title" x-text="p.title"></h3>
+                                    <span class="lp-program-arrow" aria-hidden="true">→</span>
+                                </div>
+                                <span class="lp-program-sub" x-text="programMeta(p)"></span>
+                            </div>
+                        </a>
+                    </template>
+                </div>
+
+                <div class="lp-colophon">
+                    <span class="lp-colophon-word">ORBIT</span>
+                    <nav class="lp-colophon-links" aria-label="Colophon">
+                        <a href="/catalog" class="lp-ulink lp-ulink-dark">Catalog</a>
+                        <a href="/browse" class="lp-ulink lp-ulink-dark">Browse</a>
+                        <a href="/apidocs/" class="lp-ulink lp-ulink-dark">API</a>
+                    </nav>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    {{template "site_footer" .}}
+</body>
+</html>
+{{end}}

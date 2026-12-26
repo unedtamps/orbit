@@ -2,6 +2,7 @@ package handler
 
 import (
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"strconv"
@@ -139,12 +140,20 @@ func (h *TMDBHandler) GetMovie(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	cacheKey := fmt.Sprintf("movie:%d", id)
+	if v, ok := h.catalogCache.get(cacheKey); ok {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(v)
+		return
+	}
+
 	result, err := h.client.GetMovieDetails(id)
 	if err != nil {
 		log.Printf("TMDB movie error: %v", err)
 		writeJSONError(w, cleanTMDBError(err), http.StatusBadGateway)
 		return
 	}
+	h.catalogCache.set(cacheKey, result, catalogCacheTTL)
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(result)
@@ -168,12 +177,20 @@ func (h *TMDBHandler) GetTV(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	cacheKey := fmt.Sprintf("tv:%d", id)
+	if v, ok := h.catalogCache.get(cacheKey); ok {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(v)
+		return
+	}
+
 	result, err := h.client.GetTVDetails(id)
 	if err != nil {
 		log.Printf("TMDB TV error: %v", err)
 		writeJSONError(w, cleanTMDBError(err), http.StatusBadGateway)
 		return
 	}
+	h.catalogCache.set(cacheKey, result, catalogCacheTTL)
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(result)
@@ -203,12 +220,20 @@ func (h *TMDBHandler) GetSeason(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	cacheKey := fmt.Sprintf("season:%d:%d", tvID, season)
+	if v, ok := h.catalogCache.get(cacheKey); ok {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(v)
+		return
+	}
+
 	result, err := h.client.GetSeasonDetails(tvID, season)
 	if err != nil {
 		log.Printf("TMDB season error: %v", err)
 		writeJSONError(w, cleanTMDBError(err), http.StatusBadGateway)
 		return
 	}
+	h.catalogCache.set(cacheKey, result, catalogCacheTTL)
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(result)

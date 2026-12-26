@@ -9,6 +9,16 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
+func (h *Handler) Landing(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := h.template.ExecuteTemplate(w, "landing.html", map[string]interface{}{
+		"ActiveNav": "landing",
+		"IsLanding": true,
+	}); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
+}
+
 func (h *Handler) Index(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := h.template.ExecuteTemplate(w, "index.html", map[string]interface{}{
