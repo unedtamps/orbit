@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/unedtamps/orbit-desktop/internal/api"
+	"github.com/unedtamps/orbit-desktop/internal/diag"
 	"github.com/unedtamps/orbit-desktop/internal/streamer"
 )
 
@@ -52,18 +53,24 @@ type App struct {
 	history []navEntry
 
 	// Global chrome & settings
-	navSearch            string
-	searchHandle         ui.Handle
-	settingsOpen         bool
-	settingsURL          string
-	settingsCacheGB      int
-	settingsPrefetchNext bool
-	settingsSeedEnabled  bool
-	settingsUploadKBps   int
-	settingsSeedRatio    float64
-	settingsMaxSeeds     int
-	settingsScroll       ui.ScrollState
-	settingsStatus       string
+	navSearch              string
+	searchHandle           ui.Handle
+	searchPreviewOpen      bool
+	searchPreviewLoading   bool
+	searchPreviewQuery     string
+	searchPreviewResults   []api.SearchResult
+	searchPreviewGen       atomic.Uint64
+	settingsOpen           bool
+	settingsURL            string
+	settingsCacheGB        int
+	settingsPrefetchNext   bool
+	settingsHardwareDecode bool
+	settingsSeedEnabled    bool
+	settingsUploadKBps     int
+	settingsSeedRatio      float64
+	settingsMaxSeeds       int
+	settingsScroll         ui.ScrollState
+	settingsStatus         string
 
 	// Home catalog
 	home           *api.HomeCatalogResponse
@@ -72,8 +79,6 @@ type App struct {
 	heroIdx        int
 	heroLastSwitch time.Time
 	homeScroll     ui.ScrollState
-	marqueeOffset  float32
-	marqueeLast    time.Time
 
 	// Shelf browse
 	shelf        *api.ShelfPayload
@@ -98,15 +103,25 @@ type App struct {
 	directorsScroll      ui.ScrollState
 
 	// Library view
-	libraryScroll ui.ScrollState
-	libraryFilter string // "all", "saved", "cached"
-	watched       *api.WatchedStore
+	libraryScroll      ui.ScrollState
+	libraryFilter      string // "all", "downloaded", "saved", "cached", "seeding"
+	deleteConfirmOpen  bool
+	deleteConfirmHash  string
+	deleteConfirmTitle string
+	deleteConfirmSize  int64
+	watched            *api.WatchedStore
 
 	// Detail views
 	movie        *api.MovieDetails
 	movieLoading bool
 	movieErr     string
 	movieMagnets []api.MagnetResult
+
+	// Movie download picker state
+	showDownloadMenu    bool
+	downloadLoading     bool
+	downloadErr         string
+	downloadMenuMovieID int
 
 	tv              *api.TVDetails
 	tvLoading       bool
@@ -125,11 +140,11 @@ type App struct {
 	detailScroll  ui.ScrollState
 
 	// Streaming player state (fully abstracts sources from user)
-	player            *ui.VideoPlayer
-	playerURL         string
-	playerKey         string // e.g. "movie:27205" or "tv:95396:s1e1"
-	playerTitle       string
-	playerKind        string // "movie" or "episode"
+	player             *ui.VideoPlayer
+	playerURL          string
+	playerKey          string // e.g. "movie:27205" or "tv:95396:s1e1"
+	playerTitle        string
+	playerKind         string // "movie" or "episode"
 	playerPosterPath   string
 	playerMediaID      int
 	playerSeason       int
@@ -141,25 +156,29 @@ type App struct {
 	showEpisodeSidebar bool
 	epSidebarScroll    ui.ScrollState
 	playerCachedItem   *streamer.CacheMeta
-	playerRemux       bool
-	remuxAttempted    bool
-	remuxOffset       time.Duration
-	playerKnownDur    time.Duration
-	playerErr         string
-	playerNotice      string
-	playerNoticeUntil time.Time
-	playerStarting    bool
-	playerStartStatus string
-	streamOpenedAt    time.Time
-	stallSince        time.Time
-	stallPos          time.Duration
-	lastNudgeAt       time.Time
-	stallNudges       int
-	attemptIdx        int
-	attemptTotal      int
-	streamActive      bool
-	streamGen         atomic.Uint64
-	streamCancel      context.CancelFunc
+	playerRemux        bool
+	remuxAttempted     bool
+	remuxOffset        time.Duration
+	playerKnownDur     time.Duration
+	playerErr          string
+	playerNotice       string
+	playerNoticeUntil  time.Time
+	playerStarting     bool
+	playerStartStatus  string
+	streamOpenedAt     time.Time
+	stallSince         time.Time
+	stallPos           time.Duration
+	lastNudgeAt        time.Time
+	stallNudges        int
+	playerPointerX     float32
+	playerPointerY     float32
+	playerPointerValid bool
+	playerLastMoveAt   time.Time
+	attemptIdx         int
+	attemptTotal       int
+	streamActive       bool
+	streamGen          atomic.Uint64
+	streamCancel       context.CancelFunc
 
 	// Quality, server & seamless resume state
 	sources         *sourcePlan
@@ -205,29 +224,30 @@ func NewApp(cfg api.Config, client *api.Client, engine *streamer.Engine) *App {
 		maxSeeds = 3
 	}
 	return &App{
-		api:             client,
-		engine:          engine,
-		cfg:             cfg,
-		ctx:             ctx,
-		cancel:          cancel,
-		route:           navEntry{kind: routeHome},
-		searchTab:            "all",
-		personTab:            "films",
-		libraryFilter:        "all",
-		directorsEra:         "all",
-		watched:              api.LoadWatched(),
-		subIdx:               -1,
-		subFontSize:          20,
-		subBottom:            108,
-		playbackRate:         1.0,
-		settingsURL:          cfg.BaseURL,
-		settingsCacheGB:      cfg.CacheMaxGB,
-		settingsPrefetchNext: cfg.PrefetchNextEpisode,
-		settingsSeedEnabled:  cfg.SeedEnabled,
-		settingsUploadKBps:   cfg.MaxUploadKBps,
-		settingsSeedRatio:    cfg.MaxSeedRatio,
-		settingsMaxSeeds:     maxSeeds,
-		titleProgress:        make(map[string]time.Duration),
+		api:                    client,
+		engine:                 engine,
+		cfg:                    cfg,
+		ctx:                    ctx,
+		cancel:                 cancel,
+		route:                  navEntry{kind: routeHome},
+		searchTab:              "all",
+		personTab:              "films",
+		libraryFilter:          "all",
+		directorsEra:           "all",
+		watched:                api.LoadWatched(),
+		subIdx:                 -1,
+		subFontSize:            20,
+		subBottom:              108,
+		playbackRate:           1.0,
+		settingsURL:            cfg.BaseURL,
+		settingsCacheGB:        cfg.CacheMaxGB,
+		settingsPrefetchNext:   cfg.PrefetchNextEpisode,
+		settingsHardwareDecode: cfg.HardwareDecode,
+		settingsSeedEnabled:    cfg.SeedEnabled,
+		settingsUploadKBps:     cfg.MaxUploadKBps,
+		settingsSeedRatio:      cfg.MaxSeedRatio,
+		settingsMaxSeeds:       maxSeeds,
+		titleProgress:          make(map[string]time.Duration),
 	}
 }
 
@@ -267,6 +287,49 @@ func (a *App) Shutdown() {
 	a.stopPlaybackKeepProgress()
 }
 
+// DebugSnapshot returns a JSON-serializable summary of current UI and player
+// state for /debug/state.
+func (a *App) DebugSnapshot() any {
+	if a == nil {
+		return nil
+	}
+	snap := map[string]any{
+		"route":       a.route.kind,
+		"route_id":    a.route.id,
+		"api_url":     a.cfg.BaseURL,
+		"cache_gb":    a.cfg.CacheMaxGB,
+		"seed_on":     a.cfg.SeedEnabled,
+		"prefetch_on": a.cfg.PrefetchNextEpisode,
+		"player": map[string]any{
+			"title":        a.playerTitle,
+			"kind":         a.playerKind,
+			"media_id":     a.playerMediaID,
+			"season":       a.playerSeason,
+			"episode":      a.playerEpisode,
+			"batch_mode":   a.playerBatchMode,
+			"quality":      a.activeQuality,
+			"remux":        a.playerRemux,
+			"starting":     a.playerStarting,
+			"start_status": a.playerStartStatus,
+			"err":          a.playerErr,
+			"stall_nudges": a.stallNudges,
+			"resume_s":     a.resumePos.Seconds(),
+			"known_dur_s":  a.playerKnownDur.Seconds(),
+		},
+	}
+	if a.player != nil {
+		snap["video_player"] = map[string]any{
+			"ready":     a.player.Ready(),
+			"buffering": a.player.Buffering(),
+			"playing":   a.player.Playing(),
+			"pos_s":     a.player.Position().Seconds(),
+			"dur_s":     a.player.Duration().Seconds(),
+			"err":       fmt.Sprint(a.player.Err()),
+		}
+	}
+	return snap
+}
+
 func (a *App) update(fn func()) {
 	if a.win != nil {
 		a.win.Update(fn)
@@ -285,6 +348,7 @@ func (a *App) pushRoute(next navEntry) {
 	}
 	// Stop active download immediately when navigating away from the player
 	// while keeping the exact timestamp so resuming continues seamlessly.
+	a.closeSearchPreview()
 	if a.route.kind == routePlayer && next.kind != routePlayer {
 		a.stopPlaybackKeepProgress()
 	}
@@ -356,6 +420,7 @@ func (a *App) openSearch(query, tab string, page int) {
 	}
 	a.navSearch = query
 	a.searchTab = tab
+	a.closeSearchPreview()
 	a.pushRoute(navEntry{kind: routeSearch, query: query, tab: tab, page: page})
 	a.searchScroll.Y = 0
 	a.loadSearch(query, tab, page)
@@ -401,9 +466,11 @@ func (a *App) openDirector(id int) {
 }
 
 func (a *App) openSettings() {
+	a.closeSearchPreview()
 	a.settingsURL = a.cfg.BaseURL
 	a.settingsCacheGB = a.cfg.CacheMaxGB
 	a.settingsPrefetchNext = a.cfg.PrefetchNextEpisode
+	a.settingsHardwareDecode = a.cfg.HardwareDecode
 	a.settingsSeedEnabled = a.cfg.SeedEnabled
 	a.settingsUploadKBps = a.cfg.MaxUploadKBps
 	a.settingsSeedRatio = a.cfg.MaxSeedRatio
@@ -451,8 +518,12 @@ func (a *App) View(c *ui.Context) {
 	}
 	if c.Shortcut(0, ui.KeyEscape) {
 		switch {
+		case a.deleteConfirmOpen:
+			a.deleteConfirmOpen = false
 		case a.settingsOpen:
 			a.settingsOpen = false
+		case a.searchPreviewOpen:
+			a.closeSearchPreview()
 		case a.showSubMenu:
 			a.showSubMenu = false
 		case a.showSpeedMenu:
@@ -473,22 +544,35 @@ func (a *App) View(c *ui.Context) {
 	// Player-specific shortcuts when not typing in an input
 	if a.route.kind == routePlayer && !c.FocusTakesText() {
 		if c.Shortcut(0, ui.KeySpace) && a.player != nil {
+			a.wakePlayerControls()
 			if a.player.Playing() {
 				a.player.Pause()
 			} else {
 				a.player.Play()
 			}
 		}
+		if c.Shortcut(0, ui.KeyLeft) && a.player != nil {
+			a.wakePlayerControls()
+			a.seekBy(-10 * time.Second)
+		}
+		if c.Shortcut(0, ui.KeyRight) && a.player != nil {
+			a.wakePlayerControls()
+			a.seekBy(10 * time.Second)
+		}
 		if c.Shortcut(0, ui.KeyM) && a.player != nil {
+			a.wakePlayerControls()
 			a.player.SetMuted(!a.player.Muted())
 		}
 		if c.Shortcut(0, ui.KeyF) && a.win != nil {
+			a.wakePlayerControls()
 			a.win.SetFullScreen(!a.win.IsFullScreen())
 		}
 		if c.Shortcut(0, ui.KeyBracketLeft) {
+			a.wakePlayerControls()
 			a.stepPlaybackRate(-1)
 		}
 		if c.Shortcut(0, ui.KeyBracketRight) {
+			a.wakePlayerControls()
 			a.stepPlaybackRate(1)
 		}
 	}
@@ -531,6 +615,7 @@ func (a *App) View(c *ui.Context) {
 	if a.settingsOpen {
 		a.viewSettingsModal(c)
 	}
+	a.viewSearchPreview(c)
 }
 
 func (a *App) viewTopNav(c *ui.Context) {
@@ -558,10 +643,10 @@ func (a *App) viewTopNav(c *ui.Context) {
 					targetBorder = borderStrong
 					targetFg = inkPrimary
 				}
-				back.Background(back.AnimateColor("bg", targetBg, animHover)).
-					Border(1, back.AnimateColor("border", targetBorder, animHover)).
+				back.Background(targetBg).
+					Border(1, targetBorder).
 					Children(func() {
-						ui.Icon(c, iconBackSVG).FontSize(14).TextColor(back.AnimateColor("fg", targetFg, animHover))
+						ui.Icon(c, iconBackSVG).FontSize(14).TextColor(targetFg)
 					})
 				if back.Clicked() {
 					a.goBack()
@@ -620,8 +705,7 @@ func (a *App) viewTopNav(c *ui.Context) {
 			} else if searchHovered {
 				targetSearchBorder = borderStrong
 			}
-			searchBorder := searchWrap.AnimateColor("border", targetSearchBorder, animHover)
-			searchWrap.Border(1, searchBorder).Children(func() {
+			searchWrap.Border(1, targetSearchBorder).Children(func() {
 				ui.Icon(c, iconSearchSVG).FontSize(13).TextColor(inkMuted)
 				in := ui.TextInputBase(c.Key("nav-search"), &a.navSearch).
 					Bind(&a.searchHandle).
@@ -631,6 +715,9 @@ func (a *App) viewTopNav(c *ui.Context) {
 					Placeholder("Search…").
 					PlaceholderColor(inkMuted).
 					Label("Search Orbit")
+				if in.Changed() {
+					a.onNavSearchChanged()
+				}
 				if in.Submitted() {
 					a.openSearch(a.navSearch, "all", 1)
 				}
@@ -648,10 +735,10 @@ func (a *App) viewTopNav(c *ui.Context) {
 				targetSetBorder = borderStrong
 				targetSetFg = inkPrimary
 			}
-			setBtn.Background(setBtn.AnimateColor("bg", targetSetBg, animHover)).
-				Border(1, setBtn.AnimateColor("border", targetSetBorder, animHover)).
+			setBtn.Background(targetSetBg).
+				Border(1, targetSetBorder).
 				Children(func() {
-					ui.Icon(c, iconSettingsSVG).FontSize(14).TextColor(setBtn.AnimateColor("fg", targetSetFg, animHover))
+					ui.Icon(c, iconSettingsSVG).FontSize(14).TextColor(targetSetFg)
 				})
 			if setBtn.Clicked() {
 				a.openSettings()
@@ -683,25 +770,20 @@ func navLink(c *ui.Context, key, label string, active bool) bool {
 		targetUnderlineScale = 1.0
 		targetUnderlineCol = inkSecondary
 	}
-	col := b.AnimateColor("fg", targetCol, animHover)
-	lineOp := b.AnimateTo("lineOp", targetUnderlineOp, ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut, NonMotion: true})
-	lineScale := b.AnimateTo("lineScale", targetUnderlineScale, animHover)
-	lineCol := b.AnimateColor("lineCol", targetUnderlineCol, animHover)
-
 	b.Children(func() {
 		ui.Text(c, label).
 			FontSize(10.5).
 			FontWeight(700).
 			LetterSpacing(1.6).
-			TextColor(col).
+			TextColor(targetCol).
 			SingleLine()
 		ui.Box(c).
 			FillWidth().
 			Height(1.5).
-			Background(lineCol).
-			Opacity(lineOp).
+			Background(targetUnderlineCol).
+			Opacity(targetUnderlineOp).
 			TransformOrigin(0.5, 0.5).
-			Scale(lineScale, 1)
+			Scale(targetUnderlineScale, 1)
 	})
 	return b.Clicked()
 }
@@ -710,7 +792,9 @@ func animatedToggleRow(c *ui.Context, key, title, subtitle string, value *bool) 
 	ui.Row(c).FillWidth().Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(16).Children(func() {
 		ui.Column(c).Grow(1).Gap(2).Children(func() {
 			ui.Text(c, title).FontSize(13).FontWeight(500).TextColor(inkPrimary)
-			ui.Text(c, subtitle).FontSize(11).TextColor(inkMuted)
+			if subtitle != "" {
+				ui.Text(c, subtitle).FontSize(11).TextColor(inkMuted)
+			}
 		})
 		toggle := ui.ButtonBase(c.Key(key)).
 			Size(40, 22).
@@ -822,9 +906,15 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 									ui.Text(c, usage).FontSize(11).TextColor(inkMuted).FontFeatures("tnum")
 									if sum.Enabled {
 										if compactGhostBtn(c, "set-clear-cache", "Clear Cache", false) {
-											if err := a.engine.ClearCache(); err != nil {
-												a.settingsStatus = err.Error()
-											}
+											eng := a.engine
+											go func() {
+												err := eng.ClearCache()
+												a.update(func() {
+													if err != nil {
+														a.settingsStatus = err.Error()
+													}
+												})
+											}()
 										}
 									}
 								})
@@ -860,6 +950,10 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 					Children(func() {
 						ui.Text(c, "Playback").FontSize(12).FontWeight(600).TextColor(inkSecondary)
 						animatedToggleRow(c, "set-prefetch-toggle", "Pre-download next TV episode", "Buffer next episode ahead of time in season packs", &a.settingsPrefetchNext)
+						animatedToggleRow(c, "set-hwdecode-toggle", "Hardware decode (GPU)", "", &a.settingsHardwareDecode)
+						if a.settingsHardwareDecode != a.cfg.HardwareDecode {
+							ui.Text(c, "Restart to apply").FontSize(11).TextColor(inkMuted)
+						}
 					})
 
 				// Seeding section
@@ -940,13 +1034,26 @@ func (a *App) viewSettingsModal(c *ui.Context) {
 				ui.Text(c, a.settingsStatus).FontSize(12).TextColor(statusCol)
 			}
 
-			ui.Row(c).Justify(ui.End).Gap(10).Children(func() {
-				if editorialBtn(c, "set-cancel", "Cancel", false) {
-					a.settingsOpen = false
+			ui.Row(c).FillWidth().Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
+				stamp := diag.BuildStamp()
+				if diag.Enabled() {
+					stamp += " · DEBUG"
 				}
-				if editorialBtn(c, "set-save", "Save", true) {
-					a.saveSettings()
-				}
+				ui.Text(c, stamp).
+					FontSize(10.5).
+					LetterSpacing(0.6).
+					TextColor(inkMuted).
+					FontFeatures("tnum").
+					SingleLine()
+
+				ui.Row(c).Gap(10).Children(func() {
+					if editorialBtn(c, "set-cancel", "Cancel", false) {
+						a.settingsOpen = false
+					}
+					if editorialBtn(c, "set-save", "Save", true) {
+						a.saveSettings()
+					}
+				})
 			})
 		})
 	})
@@ -975,6 +1082,8 @@ func (a *App) saveSettings() {
 	a.cfg.BaseURL = urlStr
 	a.cfg.CacheMaxGB = a.settingsCacheGB
 	a.cfg.PrefetchNextEpisode = a.settingsPrefetchNext
+	a.cfg.HardwareDecode = a.settingsHardwareDecode
+	api.ConfigureVideoDecoderEnv(a.cfg.HardwareDecode)
 	a.cfg.SeedEnabled = a.settingsSeedEnabled
 	a.cfg.MaxUploadKBps = a.settingsUploadKBps
 	a.cfg.MaxSeedRatio = a.settingsSeedRatio
@@ -983,18 +1092,25 @@ func (a *App) saveSettings() {
 		a.api.SetBaseURL(urlStr)
 	}
 	if a.engine != nil {
-		a.engine.SetCacheCapBytes(int64(a.settingsCacheGB) * 1024 * 1024 * 1024)
-		if !a.settingsPrefetchNext {
-			if sess := a.engine.Active(); sess != nil {
-				sess.ClearPrefetch()
-			}
-		}
-		a.engine.SetSeedConfig(streamer.SeedConfig{
+		eng := a.engine
+		cacheGB := a.settingsCacheGB
+		prefetchNext := a.settingsPrefetchNext
+		seedCfg := streamer.SeedConfig{
 			Enabled:        a.cfg.SeedEnabled,
 			MaxUploadKBps:  a.cfg.MaxUploadKBps,
 			MaxSeedRatio:   a.cfg.MaxSeedRatio,
 			MaxActiveSeeds: a.cfg.MaxActiveSeeds,
-		})
+		}
+		go func() {
+			eng.SetCacheCapBytes(int64(cacheGB) * 1024 * 1024 * 1024)
+			if !prefetchNext {
+				if sess := eng.Active(); sess != nil {
+					sess.ClearPrefetch()
+				}
+			}
+			eng.SetSeedConfig(seedCfg)
+			a.update(func() {})
+		}()
 	}
 	if err := api.SaveConfig(a.cfg); err != nil {
 		a.settingsStatus = err.Error()
@@ -1167,6 +1283,10 @@ func (a *App) loadMovie(id int) {
 	a.movieLoading = true
 	a.movieErr = ""
 	a.movieMagnets = nil
+	a.showDownloadMenu = false
+	a.downloadLoading = false
+	a.downloadErr = ""
+	a.downloadMenuMovieID = 0
 
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)

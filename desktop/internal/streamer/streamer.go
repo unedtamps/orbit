@@ -21,11 +21,12 @@ import (
 	"time"
 
 	"github.com/anacrolix/torrent"
+	"github.com/unedtamps/orbit-desktop/internal/diag"
 	"golang.org/x/time/rate"
 )
 
 const (
-	defaultMaxPeersPerTorrent = 35
+	defaultMaxPeersPerTorrent = 32
 	defaultReadaheadBytes     = int64(20 << 20) // 20 MiB steady-state sequential readahead
 	initialReadaheadBytes     = int64(6 << 20)  // 6 MiB tight startup/post-seek readahead
 	readaheadRampBytes        = int64(4 << 20)  // widen to steady-state after 4 MiB served
@@ -35,6 +36,7 @@ const (
 	rateSampleMinInterval     = 250 * time.Millisecond
 	rateSmoothingAlpha        = 0.35
 	capEnforceInterval        = 5 * time.Second
+	progressSyncInterval      = 1 * time.Second
 )
 
 var publicTrackers = [][]string{
@@ -65,6 +67,7 @@ type Options struct {
 	ReadaheadBytes     int64
 	DHTCachePath       string
 	Seed               SeedConfig
+	Debug              bool
 }
 
 // FileInfo describes a file contained in the active torrent.
@@ -122,6 +125,9 @@ type Engine struct {
 	seedWG          sync.WaitGroup
 	pausedForLeech  bool
 	totalUploadRate float64
+
+	downloads map[string]*downloadEntry
+	dlWG      sync.WaitGroup
 }
 
 // New initializes the BitTorrent client with either in-memory ring storage or
@@ -178,7 +184,12 @@ func New(opts Options) (*Engine, error) {
 	cfg.HalfOpenConnsPerTorrent = min(35, opts.MaxPeersPerTorrent)
 	cfg.TotalHalfOpenConns = max(70, opts.MaxPeersPerTorrent*2)
 	cfg.ListenPort = 0
-	cfg.Slogger = slog.New(slog.DiscardHandler)
+	cfg.MaxAllocPeerRequestDataPerConn = 256 << 10
+	if opts.Debug {
+		cfg.Slogger = diag.Logger()
+	} else {
+		cfg.Slogger = slog.New(slog.DiscardHandler)
+	}
 	if opts.DHTCachePath != "" {
 		cfg.DhtStartingNodes = makeDHTStartingNodes(opts.DHTCachePath)
 	}
@@ -219,6 +230,7 @@ func New(opts Options) (*Engine, error) {
 		seedCfg:        opts.Seed,
 		uploadLimiter:  uploadLimiter,
 		seeds:          make(map[string]*seedEntry),
+		downloads:      make(map[string]*downloadEntry),
 	}
 	if diskCache != nil {
 		e.seedDone = make(chan struct{})
@@ -226,6 +238,9 @@ func New(opts Options) (*Engine, error) {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/stream/", e.handleStream)
+	if opts.Debug {
+		mux.Handle("/debug/", diag.Handler())
+	}
 
 	e.httpServer = &http.Server{
 		Handler:           mux,
@@ -236,6 +251,11 @@ func New(opts Options) (*Engine, error) {
 		_ = e.httpServer.Serve(ln)
 	}()
 
+	diag.RegisterProvider("engine", e.DebugSnapshot)
+	if opts.Debug {
+		diag.Info("diag", "debug endpoint ready", "url", e.baseURL+"/debug/state")
+	}
+
 	if diskCache != nil {
 		e.startSeedMonitor()
 		if e.hasStartupSeedWork() {
@@ -244,6 +264,34 @@ func New(opts Options) (*Engine, error) {
 	}
 
 	return e, nil
+}
+
+// DebugSnapshot returns a JSON-serializable snapshot of engine, active session,
+// cache, and seeding state for /debug/state.
+func (e *Engine) DebugSnapshot() any {
+	if e == nil {
+		return nil
+	}
+	sess := e.Active()
+	out := map[string]any{
+		"base_url":         e.baseURL,
+		"ffmpeg_available": e.HasFFmpeg(),
+		"cache":            e.CacheSummary(),
+		"seeding":          e.SeedSummary(),
+		"seed_config":      e.SeedConfig(),
+		"downloads":        e.ActiveDownloads(),
+	}
+	if sess != nil {
+		st := sess.Stats()
+		out["active_session"] = map[string]any{
+			"id":                   sess.ID(),
+			"local_path":           sess.LocalPath(),
+			"stats":                st,
+			"contiguous_ahead_b0":  sess.ContiguousAheadBytes(0),
+			"active_file_complete": sess.ActiveFileComplete(),
+		}
+	}
+	return out
 }
 
 // HasFFmpeg reports whether ffmpeg is available for on-the-fly MP4 remuxing.
@@ -543,6 +591,7 @@ func (e *Engine) DeleteCacheItem(infoHash string) error {
 		e.detachActiveSeed(ih)
 		toStop.stop()
 	}
+	_ = e.CancelDownload(ih)
 	e.stopSeedForEviction(ih)
 	return e.diskCache.Delete(ih)
 }
@@ -607,12 +656,24 @@ func (e *Engine) Close() error {
 	s := e.active
 	e.active = nil
 	seedDone := e.seedDone
+	dlEntries := make([]*downloadEntry, 0, len(e.downloads))
+	for _, entry := range e.downloads {
+		dlEntries = append(dlEntries, entry)
+	}
 	e.mu.Unlock()
 
 	if seedDone != nil {
 		close(seedDone)
 	}
 	e.seedWG.Wait()
+
+	for _, entry := range dlEntries {
+		entry.cancel()
+		if entry.status().State == "queued" {
+			entry.closeDone()
+		}
+	}
+	e.dlWG.Wait()
 
 	e.flushAndStopAllSeeds()
 	if s != nil {
@@ -672,11 +733,13 @@ type Session struct {
 	activeReaders   int
 	cmds            map[*exec.Cmd]struct{}
 
-	lastSampleTime  time.Time
-	lastSampleBytes int64
-	lastByteTime    time.Time
-	downloadRate    float64
-	lastCapCheck    time.Time
+	lastSampleTime    time.Time
+	lastSampleBytes   int64
+	lastByteTime      time.Time
+	downloadRate      float64
+	lastCapCheck      time.Time
+	lastProgressSync  time.Time
+	lastProgressBytes int64
 }
 
 // ID returns the session's unique identifier used in stream URLs.
@@ -1339,7 +1402,16 @@ func (s *Session) Stats() Stats {
 		if s.fileIndex < len(files) {
 			f := files[s.fileIndex]
 			bytesCompleted = f.BytesCompleted()
-			updateProgress = s.engine.diskCache != nil
+			if s.engine.diskCache != nil {
+				length := f.Length()
+				completed := length > 0 && bytesCompleted >= length
+				justCompleted := completed && s.lastProgressBytes < length
+				if justCompleted || s.lastProgressSync.IsZero() || now.Sub(s.lastProgressSync) >= progressSyncInterval {
+					updateProgress = true
+					s.lastProgressSync = now
+					s.lastProgressBytes = bytesCompleted
+				}
+			}
 			if length := f.Length(); length > 0 {
 				pct := float64(bytesCompleted) * 100.0 / float64(length)
 				if pct > 100 {
@@ -1419,6 +1491,7 @@ func (s *Session) awaitInfo() {
 	s.mu.Unlock()
 
 	if bestIdx >= 0 && bestIdx < len(tFiles) {
+		diag.Info("streamer", "metadata ready", "hash", ih, "file", infos[bestIdx].Name, "index", bestIdx, "size", infos[bestIdx].Length)
 		prioritizeFile(s.torrent, tFiles, bestIdx, s.engine.ring)
 		if s.engine.diskCache != nil {
 			if ib := s.torrent.Metainfo().InfoBytes; len(ib) > 0 {
@@ -1603,6 +1676,9 @@ func (e *Engine) serveRaw(w http.ResponseWriter, r *http.Request, s *Session) {
 	s.incReaders()
 	defer s.decReaders()
 
+	if diag.Enabled() {
+		diag.Info("streamer", "serve raw", "session", s.id, "file", idx, "range", r.Header.Get("Range"))
+	}
 	w.Header().Set("Content-Type", contentTypeForFile(f.Path()))
 	http.ServeContent(w, r, filepath.Base(f.Path()), time.Time{}, adaptive)
 }
@@ -1765,6 +1841,7 @@ func (e *Engine) serveRemux(w http.ResponseWriter, r *http.Request, s *Session) 
 
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Cache-Control", "no-store")
+	diag.Info("streamer", "serve remux", "session", s.id, "file", idx, "content_type", contentType, "start", r.URL.Query().Get("start"))
 
 	flusher, canFlush := w.(http.Flusher)
 	buf := make([]byte, 32*1024)

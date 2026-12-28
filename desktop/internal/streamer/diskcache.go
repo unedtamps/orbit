@@ -98,14 +98,15 @@ type CacheSummary struct {
 // under <dir>/<infohash>/data/<relpath> and a pure-Go piece-completion bitmap
 // file <dir>/<infohash>/pieces.bin (zero SQLite, CGO_ENABLED=0 safe).
 type DiskCacheStorage struct {
-	mu          sync.Mutex
-	dir         string
-	capBytes    int64
-	index       map[string]CacheMeta
-	open        map[string]*diskTorrent
-	indexDirty  bool
-	flushTimer  *time.Timer
-	closed      bool
+	flushMu    sync.Mutex // serializes disk writes; never acquired while holding mu
+	mu         sync.Mutex
+	dir        string
+	capBytes   int64
+	index      map[string]CacheMeta
+	open       map[string]*diskTorrent
+	indexDirty bool
+	flushTimer *time.Timer
+	closed     bool
 }
 
 var _ storage.ClientImplCloser = (*DiskCacheStorage)(nil)
@@ -186,8 +187,6 @@ func (d *DiskCacheStorage) Summary() CacheSummary {
 // excluding empty unpinned placeholder entries from failed connection attempts.
 func (d *DiskCacheStorage) List() []CacheMeta {
 	d.mu.Lock()
-	defer d.mu.Unlock()
-
 	out := make([]CacheMeta, 0, len(d.index))
 	for _, m := range d.index {
 		if !m.Pinned && m.DiskBytes <= 0 && m.BytesCompleted <= 0 && m.FileLength <= 0 {
@@ -195,6 +194,8 @@ func (d *DiskCacheStorage) List() []CacheMeta {
 		}
 		out = append(out, m)
 	}
+	d.mu.Unlock()
+
 	sort.Slice(out, func(i, j int) bool {
 		if !out[i].LastWatchedAt.Equal(out[j].LastWatchedAt) {
 			return out[i].LastWatchedAt.After(out[j].LastWatchedAt)
@@ -205,6 +206,81 @@ func (d *DiskCacheStorage) List() []CacheMeta {
 		return out[i].InfoHash < out[j].InfoHash
 	})
 	return out
+}
+
+// FindPinnedByMedia scans the index for a pinned cache item matching kind and
+// mediaID without copying or sorting the full list. Complete items are
+// preferred over incomplete ones; ties pick the most recently watched entry.
+func (d *DiskCacheStorage) FindPinnedByMedia(kind string, mediaID int) (CacheMeta, bool) {
+	if mediaID <= 0 {
+		return CacheMeta{}, false
+	}
+	kind = strings.ToLower(strings.TrimSpace(kind))
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	var (
+		best  CacheMeta
+		found bool
+	)
+	for _, m := range d.index {
+		if !m.Pinned || m.MediaID != mediaID {
+			continue
+		}
+		itemKind := cacheItemKind(m)
+		if kind != "" && itemKind != kind {
+			continue
+		}
+		if !found || cacheMetaPreferred(m, best) {
+			best = m
+			found = true
+		}
+	}
+	return best, found
+}
+
+func cacheMetaPreferred(a, b CacheMeta) bool {
+	if a.Complete() != b.Complete() {
+		return a.Complete()
+	}
+	if !a.LastWatchedAt.Equal(b.LastWatchedAt) {
+		return a.LastWatchedAt.After(b.LastWatchedAt)
+	}
+	if !a.CreatedAt.Equal(b.CreatedAt) {
+		return a.CreatedAt.After(b.CreatedAt)
+	}
+	return a.InfoHash < b.InfoHash
+}
+
+// TotalUploadedBytes sums persisted UploadedBytes across tracked entries,
+// taking the max of live in-memory upload counters for active seeds. It scans
+// the index directly under d.mu with no slice copy or sort.
+func (d *DiskCacheStorage) TotalUploadedBytes(live map[string]int64) int64 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	var total int64
+	seenLive := make(map[string]bool, len(live))
+	for ih, m := range d.index {
+		if !m.Pinned && m.DiskBytes <= 0 && m.BytesCompleted <= 0 && m.FileLength <= 0 {
+			continue
+		}
+		u := m.UploadedBytes
+		if l, ok := live[ih]; ok {
+			if l > u {
+				u = l
+			}
+			seenLive[ih] = true
+		}
+		total += u
+	}
+	for ih, l := range live {
+		if !seenLive[ih] {
+			total += l
+		}
+	}
+	return total
 }
 
 // Get returns the metadata for infoHash if present in the cache index.
@@ -440,9 +516,9 @@ func (d *DiskCacheStorage) SetPinned(infoHash string, pinned bool) error {
 	m.Pinned = pinned
 	d.index[ih] = m
 	d.indexDirty = true
-	err := d.flushIndexLocked()
+	d.scheduleFlushLocked()
 	d.mu.Unlock()
-	return err
+	return nil
 }
 
 // SetSeedOverride persists explicit per-item seed forced/paused overrides immediately.
@@ -461,9 +537,9 @@ func (d *DiskCacheStorage) SetSeedOverride(infoHash string, forced, paused bool)
 	m.SeedPaused = paused
 	d.index[ih] = m
 	d.indexDirty = true
-	err := d.flushIndexLocked()
+	d.scheduleFlushLocked()
 	d.mu.Unlock()
-	return err
+	return nil
 }
 
 // SetUploadedBytes records total uploaded bytes monotonically and schedules an index flush.
@@ -540,20 +616,28 @@ func (d *DiskCacheStorage) EnforceCapWithSeeds(excludeInfoHash string, activeSee
 	exclude := normalizeInfoHash(excludeInfoHash)
 
 	d.mu.Lock()
-	defer d.mu.Unlock()
-
 	plan := d.planCapEvictionsLocked(exclude, activeSeeds)
 	if len(plan) == 0 {
+		d.mu.Unlock()
 		return nil
 	}
 
-	var evicted []string
+	var (
+		evicted []string
+		targets []string
+	)
 	for _, ih := range plan {
-		if err := d.deleteLocked(ih); err == nil {
+		if target, err := d.detachLocked(ih); err == nil {
 			evicted = append(evicted, ih)
+			targets = append(targets, target)
 		}
 	}
-	_ = d.flushIndexLocked()
+	d.mu.Unlock()
+
+	for _, target := range targets {
+		_ = os.RemoveAll(target)
+	}
+	_ = d.persistIndex()
 	return evicted
 }
 
@@ -608,7 +692,7 @@ func (d *DiskCacheStorage) planCapEvictionsLocked(exclude string, activeSeeds ma
 
 	if totalUnpinned <= d.capBytes || (len(nonSeeds) == 0 && len(seeds) == 0) {
 		if d.indexDirty {
-			_ = d.flushIndexLocked()
+			d.scheduleFlushLocked()
 		}
 		return nil
 	}
@@ -638,7 +722,7 @@ func (d *DiskCacheStorage) planCapEvictionsLocked(exclude string, activeSeeds ma
 		}
 	}
 	if d.indexDirty {
-		_ = d.flushIndexLocked()
+		d.scheduleFlushLocked()
 	}
 	return evict
 }
@@ -651,10 +735,18 @@ func (d *DiskCacheStorage) Delete(infoHash string) error {
 		return errors.New("invalid info hash")
 	}
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	target, err := d.detachLocked(ih)
+	d.mu.Unlock()
 
-	err := d.deleteLocked(ih)
-	if flushErr := d.flushIndexLocked(); err == nil {
+	if target != "" {
+		if rmErr := os.RemoveAll(target); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+			rmErr = fmt.Errorf("remove cache item %s: %w", ih, rmErr)
+			if err == nil {
+				err = rmErr
+			}
+		}
+	}
+	if flushErr := d.persistIndex(); err == nil {
 		err = flushErr
 	}
 	return err
@@ -664,29 +756,42 @@ func (d *DiskCacheStorage) Delete(infoHash string) error {
 func (d *DiskCacheStorage) ClearUnpinned(excludeInfoHash string) error {
 	exclude := normalizeInfoHash(excludeInfoHash)
 	d.mu.Lock()
-	defer d.mu.Unlock()
-
 	var toDelete []string
 	for ih, m := range d.index {
 		if !m.Pinned && ih != exclude {
 			toDelete = append(toDelete, ih)
 		}
 	}
-	var errs []error
+	var (
+		errs    []error
+		targets []string
+	)
 	for _, ih := range toDelete {
-		if err := d.deleteLocked(ih); err != nil {
+		target, err := d.detachLocked(ih)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		targets = append(targets, target)
+	}
+	d.mu.Unlock()
+
+	for _, target := range targets {
+		if err := os.RemoveAll(target); err != nil && !errors.Is(err, os.ErrNotExist) {
 			errs = append(errs, err)
 		}
 	}
-	if err := d.flushIndexLocked(); err != nil {
+	if err := d.persistIndex(); err != nil {
 		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }
 
-func (d *DiskCacheStorage) deleteLocked(ih string) error {
+// detachLocked removes infoHash from in-memory state and returns its directory
+// path so the caller can remove it from disk after releasing d.mu.
+func (d *DiskCacheStorage) detachLocked(ih string) (string, error) {
 	if !isSafeInfoHash(ih) {
-		return fmt.Errorf("unsafe info hash %q", ih)
+		return "", fmt.Errorf("unsafe info hash %q", ih)
 	}
 	if dt, ok := d.open[ih]; ok {
 		delete(d.open, ih)
@@ -694,12 +799,7 @@ func (d *DiskCacheStorage) deleteLocked(ih string) error {
 	}
 	delete(d.index, ih)
 	d.indexDirty = true
-
-	target := filepath.Join(d.dir, ih)
-	if err := os.RemoveAll(target); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("remove cache item %s: %w", ih, err)
-	}
-	return nil
+	return filepath.Join(d.dir, ih), nil
 }
 
 // SaveInfoBytes persists the raw bencoded torrent info dictionary to info.bin
@@ -737,29 +837,47 @@ func (d *DiskCacheStorage) PruneEmpty(infoHash string) {
 		return
 	}
 	d.mu.Lock()
-	defer d.mu.Unlock()
 	m, ok := d.index[ih]
 	if !ok || m.Pinned || m.DiskBytes > 0 || m.BytesCompleted > 0 || m.FileLength > 0 {
+		d.mu.Unlock()
 		return
 	}
-	_ = d.deleteLocked(ih)
-	_ = d.flushIndexLocked()
+	target, _ := d.detachLocked(ih)
+	d.mu.Unlock()
+
+	if target != "" {
+		_ = os.RemoveAll(target)
+	}
+	_ = d.persistIndex()
 }
 
-// Flush persists all dirty piece bitmaps and index.json atomically.
+// Flush persists all dirty piece bitmaps and index.json atomically without
+// holding d.mu across disk I/O or marshaling.
 func (d *DiskCacheStorage) Flush() error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
+	d.flushMu.Lock()
+	defer d.flushMu.Unlock()
 
+	type bitmapSnapshot struct {
+		dt   *diskTorrent
+		ih   string
+		path string
+		data []byte
+	}
+
+	d.mu.Lock()
 	if d.flushTimer != nil {
 		d.flushTimer.Stop()
 		d.flushTimer = nil
 	}
-
-	var errs []error
+	var bitmaps []bitmapSnapshot
 	for ih, dt := range d.open {
-		if err := dt.flushBitmap(); err != nil {
-			errs = append(errs, err)
+		if path, data, ok := dt.snapshotBitmap(); ok {
+			bitmaps = append(bitmaps, bitmapSnapshot{
+				dt:   dt,
+				ih:   ih,
+				path: path,
+				data: data,
+			})
 		}
 		if m, ok := d.index[ih]; ok {
 			b := dt.diskBytes()
@@ -773,14 +891,29 @@ func (d *DiskCacheStorage) Flush() error {
 			}
 		}
 	}
-	if err := d.flushIndexLocked(); err != nil {
-		errs = append(errs, err)
+	indexSnap := d.snapshotIndexLocked()
+	d.mu.Unlock()
+
+	var errs []error
+	for _, snap := range bitmaps {
+		if err := atomicWriteFile(snap.path, snap.data, 0o600); err != nil {
+			snap.dt.markBitmapDirty()
+			errs = append(errs, fmt.Errorf("write piece bitmap %s: %w", snap.ih, err))
+		}
+	}
+	if indexSnap != nil {
+		if err := d.writeIndexSnapshot(indexSnap); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	return errors.Join(errs...)
 }
 
 // Close flushes all pending bitmaps and index.json and closes open file handles.
 func (d *DiskCacheStorage) Close() error {
+	d.flushMu.Lock()
+	defer d.flushMu.Unlock()
+
 	d.mu.Lock()
 	if d.closed {
 		d.mu.Unlock()
@@ -807,7 +940,7 @@ func (d *DiskCacheStorage) Close() error {
 		}
 	}
 	clear(d.open)
-	indexErr := d.flushIndexLocked()
+	indexSnap := d.snapshotIndexLocked()
 	d.mu.Unlock()
 
 	var errs []error
@@ -816,8 +949,10 @@ func (d *DiskCacheStorage) Close() error {
 			errs = append(errs, err)
 		}
 	}
-	if indexErr != nil {
-		errs = append(errs, indexErr)
+	if indexSnap != nil {
+		if err := d.writeIndexSnapshot(indexSnap); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	return errors.Join(errs...)
 }
@@ -901,9 +1036,18 @@ func (d *DiskCacheStorage) OpenTorrent(_ context.Context, info *metainfo.Info, i
 					d.indexDirty = true
 				}
 			}
-			errIdx := d.flushIndexLocked()
 			d.mu.Unlock()
+
+			d.flushMu.Lock()
 			errClose := dt.closeAndFlush()
+			d.mu.Lock()
+			indexSnap := d.snapshotIndexLocked()
+			d.mu.Unlock()
+			var errIdx error
+			if indexSnap != nil {
+				errIdx = d.writeIndexSnapshot(indexSnap)
+			}
+			d.flushMu.Unlock()
 			return errors.Join(errClose, errIdx)
 		},
 	}, nil
@@ -986,23 +1130,56 @@ func (d *DiskCacheStorage) loadAndReconcileLocked() {
 
 	if changed {
 		d.indexDirty = true
-		_ = d.flushIndexLocked()
+		_ = d.persistIndex()
 	}
 }
 
-func (d *DiskCacheStorage) flushIndexLocked() error {
+// snapshotIndexLocked clones the index into a detached map when dirty and
+// clears the dirty flag. Caller must hold d.mu.
+func (d *DiskCacheStorage) snapshotIndexLocked() map[string]CacheMeta {
 	if !d.indexDirty {
 		return nil
 	}
-	data, err := json.MarshalIndent(d.index, "", "  ")
+	snap := make(map[string]CacheMeta, len(d.index))
+	for ih, meta := range d.index {
+		snap[ih] = meta
+	}
+	d.indexDirty = false
+	return snap
+}
+
+// writeIndexSnapshot marshals and atomically writes a previously captured
+// index snapshot. Caller must hold d.flushMu and must not hold d.mu.
+func (d *DiskCacheStorage) writeIndexSnapshot(snap map[string]CacheMeta) error {
+	data, err := json.MarshalIndent(snap, "", "  ")
 	if err != nil {
+		d.mu.Lock()
+		d.indexDirty = true
+		d.mu.Unlock()
 		return fmt.Errorf("marshal cache index: %w", err)
 	}
 	if err := atomicWriteFile(filepath.Join(d.dir, cacheIndexFileName), data, 0o600); err != nil {
+		d.mu.Lock()
+		d.indexDirty = true
+		d.mu.Unlock()
 		return fmt.Errorf("write cache index: %w", err)
 	}
-	d.indexDirty = false
 	return nil
+}
+
+// persistIndex snapshots dirty index state under d.mu and writes it while
+// holding only d.flushMu.
+func (d *DiskCacheStorage) persistIndex() error {
+	d.flushMu.Lock()
+	defer d.flushMu.Unlock()
+
+	d.mu.Lock()
+	snap := d.snapshotIndexLocked()
+	d.mu.Unlock()
+	if snap == nil {
+		return nil
+	}
+	return d.writeIndexSnapshot(snap)
 }
 
 type diskFileLayout struct {
@@ -1093,11 +1270,13 @@ func (dt *diskTorrent) loadBitmap() {
 	dt.mu.Unlock()
 }
 
-func (dt *diskTorrent) flushBitmap() error {
+// snapshotBitmap captures the serialized piece bitmap if dirty and clears the
+// dirty flag. The caller writes the returned bytes outside dt.mu.
+func (dt *diskTorrent) snapshotBitmap() (string, []byte, bool) {
 	dt.mu.Lock()
 	if !dt.dirty {
 		dt.mu.Unlock()
-		return nil
+		return "", nil, false
 	}
 	buf := make([]byte, pieceBitmapHeaderLen+len(dt.bitmap))
 	copy(buf[:4], pieceBitmapMagic)
@@ -1106,11 +1285,22 @@ func (dt *diskTorrent) flushBitmap() error {
 	copy(buf[pieceBitmapHeaderLen:], dt.bitmap)
 	dt.dirty = false
 	dt.mu.Unlock()
+	return dt.bitmapPath, buf, true
+}
 
-	if err := atomicWriteFile(dt.bitmapPath, buf, 0o600); err != nil {
-		dt.mu.Lock()
-		dt.dirty = true
-		dt.mu.Unlock()
+func (dt *diskTorrent) markBitmapDirty() {
+	dt.mu.Lock()
+	dt.dirty = true
+	dt.mu.Unlock()
+}
+
+func (dt *diskTorrent) flushBitmap() error {
+	path, buf, ok := dt.snapshotBitmap()
+	if !ok {
+		return nil
+	}
+	if err := atomicWriteFile(path, buf, 0o600); err != nil {
+		dt.markBitmapDirty()
 		return fmt.Errorf("write piece bitmap %s: %w", dt.ih, err)
 	}
 	return nil

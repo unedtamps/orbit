@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/unedtamps/orbit-desktop/internal/diag"
 )
 
 const (
@@ -56,6 +58,7 @@ func DefaultConfig() Config {
 		MaxUploadKBps:       defaultMaxUploadKBps,
 		MaxSeedRatio:        defaultMaxSeedRatio,
 		MaxActiveSeeds:      defaultMaxActiveSeeds,
+		HardwareDecode:      false,
 	}
 }
 
@@ -90,6 +93,7 @@ func LoadConfig() Config {
 		MaxUploadKBps       *int     `json:"max_upload_kbps"`
 		MaxSeedRatio        *float64 `json:"max_seed_ratio"`
 		MaxActiveSeeds      *int     `json:"max_active_seeds"`
+		HardwareDecode      bool     `json:"hardware_decode"`
 	}
 	if err := json.Unmarshal(data, &loaded); err != nil {
 		return cfg
@@ -115,6 +119,7 @@ func LoadConfig() Config {
 	cfg.PreferRemux = loaded.PreferRemux
 	cfg.PrefetchNextEpisode = loaded.PrefetchNextEpisode
 	cfg.SeedEnabled = loaded.SeedEnabled
+	cfg.HardwareDecode = loaded.HardwareDecode
 	if loaded.MaxUploadKBps != nil {
 		if *loaded.MaxUploadKBps < 0 {
 			cfg.MaxUploadKBps = defaultMaxUploadKBps
@@ -282,6 +287,7 @@ func (c *Client) endpoint(path string) string {
 }
 
 func (c *Client) getJSON(ctx context.Context, path string, out any) error {
+	start := time.Now()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.endpoint(path), nil)
 	if err != nil {
 		return fmt.Errorf("create request: %w", err)
@@ -290,16 +296,25 @@ func (c *Client) getJSON(ctx context.Context, path string, out any) error {
 
 	resp, err := c.http.Do(req)
 	if err != nil {
+		diag.Warn("api", "request failed", "path", path, "ms", time.Since(start).Milliseconds(), "err", err)
 		return fmt.Errorf("request %s failed: %w", path, err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return readHTTPError(resp)
+		httpErr := readHTTPError(resp)
+		diag.Warn("api", "http error", "path", path, "status", resp.StatusCode, "ms", time.Since(start).Milliseconds())
+		return httpErr
 	}
 
 	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+		diag.Warn("api", "decode failed", "path", path, "err", err)
 		return fmt.Errorf("decode response from %s: %w", path, err)
+	}
+	if ms := time.Since(start).Milliseconds(); ms >= 2000 {
+		diag.Warn("api", "slow response", "path", path, "status", resp.StatusCode, "ms", ms)
+	} else if diag.Enabled() {
+		diag.Info("api", "ok", "path", path, "status", resp.StatusCode, "ms", ms)
 	}
 	return nil
 }

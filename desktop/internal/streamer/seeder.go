@@ -9,6 +9,7 @@ import (
 
 	"github.com/anacrolix/torrent"
 	"github.com/anacrolix/torrent/metainfo"
+	"github.com/unedtamps/orbit-desktop/internal/diag"
 	"golang.org/x/time/rate"
 )
 
@@ -156,37 +157,45 @@ func (e *Engine) SetSeedConfig(cfg SeedConfig) {
 
 // SeedSummary returns a thread-safe snapshot of global seeding metrics.
 func (e *Engine) SeedSummary() SeedSummary {
+	type seedSample struct {
+		ih   string
+		base int64
+		t    *torrent.Torrent
+	}
+
 	e.mu.Lock()
 	summary := SeedSummary{
 		Enabled:        e.seedCfg.Enabled,
 		PausedForLeech: e.pausedForLeech,
 		UploadRate:     e.totalUploadRate,
 	}
-	liveUploaded := make(map[string]int64, len(e.seeds))
+	dc := e.diskCache
+	samples := make([]seedSample, 0, len(e.seeds))
 	for ih, entry := range e.seeds {
 		if entry.state == "seeding" {
 			summary.ActiveCount++
 		}
-		liveUploaded[ih] = entryTotalUploaded(entry)
+		samples = append(samples, seedSample{
+			ih:   ih,
+			base: entry.baseUploaded,
+			t:    entry.torrent,
+		})
 	}
 	e.mu.Unlock()
 
-	if e.diskCache != nil {
-		seen := make(map[string]bool)
-		for _, meta := range e.diskCache.List() {
-			ih := normalizeInfoHash(meta.InfoHash)
-			seen[ih] = true
-			u := meta.UploadedBytes
-			if live := liveUploaded[ih]; live > u {
-				u = live
-			}
-			summary.TotalUploaded += u
-		}
-		for ih, live := range liveUploaded {
-			if !seen[ih] {
-				summary.TotalUploaded += live
+	liveUploaded := make(map[string]int64, len(samples))
+	for _, s := range samples {
+		total := s.base
+		if s.t != nil {
+			st := s.t.Stats()
+			if n := st.BytesWrittenData.Int64(); n > 0 {
+				total += n
 			}
 		}
+		liveUploaded[s.ih] = total
+	}
+	if dc != nil {
+		summary.TotalUploaded = dc.TotalUploadedBytes(liveUploaded)
 	}
 	return summary
 }
@@ -217,6 +226,8 @@ func (e *Engine) SeedStatus(infoHash string) SeedItemStatus {
 		entryState  string
 		entryRate   float64
 		entryPeers  int
+		entryBase   int64
+		entryT      *torrent.Torrent
 		entryUpload int64
 	)
 	if entry != nil {
@@ -224,9 +235,21 @@ func (e *Engine) SeedStatus(infoHash string) SeedItemStatus {
 		entryState = entry.state
 		entryRate = entry.uploadRate
 		entryPeers = entry.numPeers
-		entryUpload = entryTotalUploaded(entry)
+		entryBase = entry.baseUploaded
+		entryT = entry.torrent
 	}
 	e.mu.Unlock()
+
+	if entryT != nil {
+		st := entryT.Stats()
+		if n := st.BytesWrittenData.Int64(); n > 0 {
+			entryUpload = entryBase + n
+		} else {
+			entryUpload = entryBase
+		}
+	} else if hasEntry {
+		entryUpload = entryBase
+	}
 
 	if entryUpload > status.UploadedBytes {
 		status.UploadedBytes = entryUpload
@@ -770,9 +793,11 @@ func (e *Engine) startSeedTorrent(meta CacheMeta) (*torrent.Torrent, error) {
 
 	t, _, err := e.client.AddTorrentSpec(spec)
 	if err != nil {
+		diag.Warn("seeder", "start failed", "hash", ih, "err", err)
 		return nil, fmt.Errorf("add seed torrent %s: %w", ih, err)
 	}
 	t.AllowDataUpload()
+	diag.Info("seeder", "started", "hash", ih, "title", meta.Title)
 	return t, nil
 }
 
@@ -807,6 +832,7 @@ func (e *Engine) stopSeedForEviction(infoHash string) {
 		entry.torrent.DisallowDataUpload()
 		entry.torrent.Drop()
 	}
+	diag.Info("seeder", "stopped for eviction", "hash", ih)
 }
 
 func (e *Engine) detachActiveSeed(infoHash string) {

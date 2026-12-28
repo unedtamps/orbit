@@ -63,29 +63,43 @@ func (a *App) viewHome(c *ui.Context) {
 
 	ui.Scroll(c).Fill().TrackScroll(&a.homeScroll).Children(func() {
 		ui.Column(c).FillWidth().Children(func() {
-			// Band I: Signature Criterion Channel Split-Panel Spotlight Hero
+			// Band I: Full-bleed Criterion Channel Spotlight hero dissolving into obsidian
 			a.viewHeroBanner(c, a.home.Spotlight)
 
-			// Band II: Archival Ivory Criterion Collection Marquee Strip
-			collectionItems := pickCollectionItems(a.home.Shelves)
-			if len(collectionItems) > 0 {
-				a.viewCollectionIvoryBand(c, collectionItems)
-			}
-
-			// Band II.5: Continue Watching (right above Now Playing)
+			// Band II: Continue Watching (always above Now Playing, tucked under the hero)
 			if cw := a.continueWatchingItems(); len(cw) > 0 {
 				a.viewContinueWatchingBand(c, cw)
 			}
 
-			// Band III: Curated Obsidian Shelves (16:9 widescreen + portrait)
-			for _, shelf := range a.home.Shelves {
+			// Band III: Lead dark shelf peeking smoothly under the hero (Now Playing preferred)
+			leadIdx := -1
+			for i, shelf := range a.home.Shelves {
 				if len(shelf.Items) == 0 {
+					continue
+				}
+				if leadIdx < 0 {
+					leadIdx = i
+				}
+				slug := strings.ToLower(shelf.Slug)
+				title := strings.ToLower(strings.TrimSpace(shelf.Title))
+				if strings.Contains(slug, "now-playing") || title == "now playing" {
+					leadIdx = i
+					break
+				}
+			}
+			if leadIdx >= 0 {
+				a.viewHomeShelfLead(c, a.home.Shelves[leadIdx])
+			}
+
+			// Band IV: Remaining curated obsidian shelves
+			for i, shelf := range a.home.Shelves {
+				if i == leadIdx || len(shelf.Items) == 0 {
 					continue
 				}
 				a.viewHomeShelf(c, shelf)
 			}
 
-			// Band IV: Directors
+			// Band V: Directors
 			directors := a.home.Directors
 			if len(a.directors) > 0 {
 				directors = a.directors[:min(len(a.directors), 18)]
@@ -95,315 +109,6 @@ func (a *App) viewHome(c *ui.Context) {
 			}
 		})
 	})
-}
-
-func (a *App) viewHeroBanner(c *ui.Context, items []api.SpotlightItem) {
-	if len(items) == 0 {
-		return
-	}
-	if a.heroIdx >= len(items) || a.heroIdx < 0 {
-		a.heroIdx = 0
-	}
-	maxSwitch := min(len(items), 4)
-	if a.heroLastSwitch.IsZero() {
-		a.heroLastSwitch = time.Now()
-	}
-
-	hero := ui.Box(c.Key("criterion-hero")).
-		FillWidth().
-		Height(490).
-		Background(bgTrueBlack).
-		Clip()
-	paused := hero.Hovered()
-
-	elapsed := time.Since(a.heroLastSwitch)
-	if !paused && maxSwitch > 1 && elapsed >= heroAutoAdvanceInterval {
-		a.heroIdx = (a.heroIdx + 1) % maxSwitch
-		a.heroLastSwitch = time.Now()
-		elapsed = 0
-	}
-	progress := float32(elapsed.Seconds() / heroAutoAdvanceInterval.Seconds())
-	if progress < 0 {
-		progress = 0
-	}
-	if progress > 1 {
-		progress = 1
-	}
-	if !paused && maxSwitch > 1 {
-		c.AnimationFrame()
-	}
-
-	active := items[a.heroIdx]
-
-	hero.Children(func() {
-		// Split-panel layout: 35% matte pure black editorial left + 65% unobstructed film frame right.
-		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
-			// Left ~35% pure matte black editorial panel
-			ui.Column(c).
-				Grow(36).
-				MinWidth(380).
-				MaxWidth(520).
-				FillHeight().
-				Background(bgTrueBlack).
-				Padding(42, 32, 32, edgeGutter).
-				Justify(ui.SpaceBetween).
-				Children(func() {
-					// Top editorial eyebrow + animated content block
-					ui.Column(c.Key(fmt.Sprintf("hero-copy-%d", a.heroIdx))).
-						Grow(1).
-						Justify(ui.Center).
-						Gap(14).
-						Transition(animHeroSwap).
-						Children(func() {
-							ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-								ui.Box(c).Size(18, 1.5).Background(accentGold)
-								ui.Textf(c, "SPOTLIGHT · %02d", a.heroIdx+1).
-									FontSize(10).
-									FontWeight(700).
-									LetterSpacing(2.2).
-									TextColor(accentGold).
-									FontFeatures("tnum").
-									SingleLine()
-							})
-
-							ui.Text(c, active.Title).
-								FontSize(36).
-								FontWeight(700).
-								LineHeight(1.08).
-								LetterSpacing(-0.6).
-								TextColor(inkPrimary).
-								MaxLines(2)
-
-							ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-								if len(active.ReleaseDate) >= 4 {
-									ui.Text(c, active.ReleaseDate[:4]).
-										FontSize(12).
-										FontWeight(600).
-										TextColor(ui.RGB(154, 154, 154)).
-										FontFeatures("tnum")
-								}
-								if active.VoteAverage > 0 {
-									if len(active.ReleaseDate) >= 4 {
-										ui.Text(c, "·").FontSize(12).TextColor(inkMuted)
-									}
-									ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-										ui.Icon(c, iconStarSVG).FontSize(10).TextColor(accentGold)
-										ui.Textf(c, "%.1f", active.VoteAverage).
-											FontSize(12).
-											FontWeight(700).
-											TextColor(ui.RGB(214, 214, 214)).
-											FontFeatures("tnum")
-									})
-								}
-							})
-
-							if active.Overview != "" {
-								ui.Text(c, active.Overview).
-									FontSize(13).
-									LineHeight(1.55).
-									TextColor(ui.RGB(154, 154, 154)).
-									MaxLines(2)
-							}
-
-							ui.Row(c).Gap(10).MarginTop(8).AlignItems(ui.Center).Children(func() {
-								if active.MediaType != "tv" {
-									if playPrimaryBtn(c, "hero-play", "Play") {
-										a.playMovie(active.ID, active.Title, nil)
-									}
-									if editorialBtn(c, "hero-details", "Details", false) {
-										a.openMovie(active.ID)
-									}
-								} else {
-									if playPrimaryBtn(c, "hero-series", "Episodes") {
-										a.openTV(active.ID)
-									}
-								}
-							})
-						})
-
-					// Bottom-left minimal 01 02 03 04 slide indicators with Criterion amber-gold progress line
-					ui.Row(c).Gap(14).AlignItems(ui.Center).Children(func() {
-						for i := 0; i < maxSwitch; i++ {
-							idx := i
-							activeTab := idx == a.heroIdx
-							btn := ui.ButtonBase(c.Key(fmt.Sprintf("hero-sw-%d", idx))).
-								Column().
-								AlignItems(ui.Start).
-								Gap(5).
-								Padding(4, 2).
-								Cursor(ui.CursorPointer)
-							targetFg := inkMuted
-							if activeTab {
-								targetFg = inkPrimary
-							} else if btn.Hovered() {
-								targetFg = inkSecondary
-							}
-							fg := btn.AnimateColor("fg", targetFg, animHover)
-							btn.Children(func() {
-								ui.Textf(c, "%02d", idx+1).
-									FontSize(11).
-									FontWeight(700).
-									LetterSpacing(1.2).
-									FontFeatures("tnum").
-									TextColor(fg)
-								// Thin progress track under each slide indicator
-								ui.Box(c).Size(28, 2).Background(ui.RGBA(255, 255, 255, 0.14)).Clip().Children(func() {
-									if activeTab {
-										fillW := float32(28) * progress
-										if maxSwitch <= 1 {
-											fillW = 28
-										}
-										ui.Box(c).Size(fillW, 2).Background(accentGold)
-									}
-								})
-							})
-							if btn.Clicked() {
-								a.heroIdx = idx
-								a.heroLastSwitch = time.Now()
-							}
-						}
-					})
-				})
-
-			// Right ~64% full-bleed widescreen film frame with left feather into pure black
-			ui.Box(c).Grow(64).FillHeight().Background(bgTrueBlack).Clip().Children(func() {
-				if u := api.BackdropURL(active.BackdropPath, "w1280"); u != "" {
-					ui.Box(c.Key(fmt.Sprintf("hero-img-%d", a.heroIdx))).
-						Fill().
-						Transition(animBackdropSwap).
-						Children(func() {
-							netimage.Image(c, u, netimage.Options{
-								Placeholder: bgTrueBlack,
-								Fit:         ui.Cover,
-								MaxSide:     1600,
-							}).Fill()
-						})
-				}
-
-				// Seamless left-edge linear gradient feather into #000000 editorial panel
-				ui.Box(c).
-					Absolute().Top(0).Left(0).Right(0).Bottom(0).
-					LinearGradient(ui.LinearGradient{
-						Angle: 90,
-						Stops: []ui.GradientStop{
-							{Color: bgTrueBlack, At: 0},
-							{Color: ui.RGBA(0, 0, 0, 0.82), At: 0.14},
-							{Color: ui.RGBA(0, 0, 0, 0.24), At: 0.36},
-							{Color: ui.RGBA(0, 0, 0, 0), At: 0.62},
-						},
-					})
-
-				// Subtle bottom vignette grounding into the shelf/band below
-				ui.Box(c).
-					Absolute().Top(0).Left(0).Right(0).Bottom(0).
-					LinearGradient(ui.LinearGradient{
-						Angle: 180,
-						Stops: []ui.GradientStop{
-							{Color: ui.RGBA(0, 0, 0, 0.18), At: 0},
-							{Color: ui.RGBA(0, 0, 0, 0), At: 0.25},
-							{Color: ui.RGBA(0, 0, 0, 0), At: 0.78},
-							{Color: ui.RGBA(0, 0, 0, 0.55), At: 1},
-						},
-					})
-			})
-		})
-	})
-}
-
-func pickCollectionItems(shelves []api.ShelfPayload) []api.SearchResult {
-	for _, s := range shelves {
-		slug := strings.ToLower(s.Slug)
-		if strings.Contains(slug, "acclaim") || strings.Contains(slug, "top") || strings.Contains(slug, "classic") {
-			if len(s.Items) >= 4 {
-				return s.Items[:min(len(s.Items), 10)]
-			}
-		}
-	}
-	if len(shelves) > 0 && len(shelves[0].Items) > 0 {
-		return shelves[0].Items[:min(len(shelves[0].Items), 10)]
-	}
-	return nil
-}
-
-// Archival Ivory Criterion Collection band with smooth auto-rolling marquee
-// (pauses automatically on hover so clicking any edition feels effortless).
-func (a *App) viewCollectionIvoryBand(c *ui.Context, items []api.SearchResult) {
-	const (
-		cardW        float32 = 158
-		cardGap      float32 = 18
-		marqueeSpeed float32 = 32 // DIPs per second
-	)
-
-	ui.Column(c).
-		FillWidth().
-		Background(ivoryBg).
-		Padding(40, 0, 44, 0).
-		Gap(24).
-		Children(func() {
-			ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.End).
-				MarginX(edgeGutter).
-				PaddingBottom(14).
-				BorderWidth(0, 0, 1, 0).
-				BorderColor(ivoryRule).
-				Children(func() {
-					ui.Text(c, "The Collection").
-						FontSize(32).
-						FontWeight(400).
-						Italic().
-						LetterSpacing(-0.5).
-						TextColor(ivoryInk)
-					ui.Textf(c, "001 — %03d", len(items)).
-						FontSize(11).
-						FontWeight(700).
-						LetterSpacing(1.6).
-						TextColor(ivoryMuted).
-						FontFeatures("tnum")
-				})
-
-			viewport := ui.Box(c.Key("ivory-marquee")).
-				FillWidth().
-				PaddingX(edgeGutter).
-				Clip()
-
-			paused := viewport.Hovered()
-			now := time.Now()
-			cycleW := float32(len(items)) * (cardW + cardGap)
-			if cycleW > 0 {
-				if !a.marqueeLast.IsZero() && !paused {
-					dt := now.Sub(a.marqueeLast)
-					if dt > 50*time.Millisecond {
-						dt = 50 * time.Millisecond
-					}
-					if dt > 0 {
-						a.marqueeOffset += float32(dt.Seconds()) * marqueeSpeed
-						for a.marqueeOffset >= cycleW {
-							a.marqueeOffset -= cycleW
-						}
-					}
-				}
-				a.marqueeLast = now
-				if !paused {
-					c.AnimationFrame()
-				}
-			}
-
-			viewport.Children(func() {
-				ui.Row(c).
-					Gap(cardGap).
-					PaddingBottom(4).
-					Translate(-a.marqueeOffset, 0).
-					Children(func() {
-						for copyIdx := 0; copyIdx < 2; copyIdx++ {
-							for i, item := range items {
-								key := fmt.Sprintf("spine-%d-%d-%s-%d", copyIdx, i, item.MediaType, item.ID)
-								if spineCard(c, key, i+1, item, cardW) {
-									a.openResult(item)
-								}
-							}
-						}
-					})
-			})
-		})
 }
 
 func (a *App) continueWatchingItems() []streamer.CacheMeta {
@@ -451,13 +156,11 @@ func (a *App) viewContinueWatchingBand(c *ui.Context, items []streamer.CacheMeta
 	ui.Column(c).
 		FillWidth().
 		Background(bgObsidian).
-		Padding(34, edgeGutter, 12, edgeGutter).
-		Gap(16).
+		Padding(16, edgeGutter, 12, edgeGutter).
+		Gap(12).
 		Children(func() {
 			ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.End).
-				PaddingBottom(12).
-				BorderWidth(0, 0, 1, 0).
-				BorderColor(borderHairline).
+				PaddingBottom(8).
 				Children(func() {
 					ui.Text(c, "Continue Watching").
 						FontSize(20).
@@ -520,20 +223,14 @@ func (a *App) continueWatchingCard(c *ui.Context, item streamer.CacheMeta, width
 		FocusRing(true).
 		FocusRingColor(inkPrimary)
 	hovered := card.Hovered()
-	targetBorder := borderHairline
-	targetScale := float32(1.0)
-	targetTitle := inkPrimary
-	targetHover := float32(0)
+	border := borderHairline
+	scale := float32(1.0)
+	titleCol := inkPrimary
 	if hovered {
-		targetBorder = ui.RGB(215, 215, 215)
-		targetScale = 1.035
-		targetTitle = ctaBg
-		targetHover = 1
+		border = ui.RGB(215, 215, 215)
+		scale = 1.035
+		titleCol = ctaBg
 	}
-	border := card.AnimateColor("border", targetBorder, animHover)
-	scale := card.AnimateTo("zoom", targetScale, animHover)
-	titleCol := card.AnimateColor("title", targetTitle, animHover)
-	hoverOp := card.AnimateTo("hover-play", targetHover, animHover)
 
 	card.Children(func() {
 		ui.Box(c).
@@ -547,8 +244,9 @@ func (a *App) continueWatchingCard(c *ui.Context, item streamer.CacheMeta, width
 					netimage.Image(c, u, netimage.Options{
 						Placeholder: bgSurface,
 						Fit:         ui.Cover,
-						MaxSide:     540,
-					}).Fill().TransformOrigin(0.5, 0.5).Scale(scale, scale)
+						MaxSide:     320,
+						NoFade:      true,
+					}).Fill().TransformOrigin(0.5, 0.5).AnimatePose(ui.Pose{Scale: scale}, animHover)
 				} else {
 					ui.Box(c).Fill().Center().Padding(10).Children(func() {
 						ui.Text(c, title).
@@ -561,12 +259,11 @@ func (a *App) continueWatchingCard(c *ui.Context, item streamer.CacheMeta, width
 				}
 
 				// Subtle centered play indicator on hover
-				if hoverOp > 0.02 {
+				if hovered {
 					ui.Box(c).
 						Absolute().Top(0).Left(0).Right(0).Bottom(0).
-						Background(ui.RGBA(0, 0, 0, 0.36*hoverOp)).
+						Background(ui.RGBA(0, 0, 0, 0.36)).
 						Center().
-						Opacity(hoverOp).
 						Children(func() {
 							ui.Box(c).
 								Size(42, 42).
@@ -614,18 +311,30 @@ func (a *App) continueWatchingCard(c *ui.Context, item streamer.CacheMeta, width
 }
 
 func (a *App) viewHomeShelf(c *ui.Context, shelf api.ShelfPayload) {
+	a.renderHomeShelf(c, shelf, 28)
+}
+
+// viewHomeShelfLead renders the first dark shelf with tight top padding so it
+// peeks naturally right under the hero's obsidian fade.
+func (a *App) viewHomeShelfLead(c *ui.Context, shelf api.ShelfPayload) {
+	a.renderHomeShelf(c, shelf, 16)
+}
+
+func (a *App) renderHomeShelf(c *ui.Context, shelf api.ShelfPayload, topPad float32) {
 	landscape := isLandscapeShelf(shelf.Slug)
+	stripHeight := float32(286)
+	if landscape {
+		stripHeight = 218
+	}
 
 	ui.Column(c).
 		FillWidth().
 		Background(bgObsidian).
-		Padding(34, edgeGutter, 12, edgeGutter).
-		Gap(16).
+		Padding(topPad, edgeGutter, 12, edgeGutter).
+		Gap(12).
 		Children(func() {
 			ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.End).
-				PaddingBottom(12).
-				BorderWidth(0, 0, 1, 0).
-				BorderColor(borderHairline).
+				PaddingBottom(8).
 				Children(func() {
 					ui.Text(c, shelf.Title).
 						FontSize(20).
@@ -637,29 +346,38 @@ func (a *App) viewHomeShelf(c *ui.Context, shelf api.ShelfPayload) {
 					}
 				})
 
-			ui.ScrollHorizontal(c.Key("shelf-row-" + shelf.Slug)).FillWidth().Children(func() {
-				ui.Row(c).Gap(16).PaddingBottom(10).Children(func() {
-					for _, item := range shelf.Items {
-						tag := ""
-						if item.MediaType == "tv" {
-							tag = "SERIES"
-						}
-						key := fmt.Sprintf("card-%s-%s-%d", shelf.Slug, item.MediaType, item.ID)
-						if landscape {
-							imgURL := api.BackdropURL(item.BackdropPath, "w780")
-							if imgURL == "" {
-								imgURL = api.PosterURL(item.PosterPath, "w500")
-							}
-							if landscapeCard(c, key, item.DisplayTitle(), item.DisplayYear(), tag, imgURL, item.VoteAverage, 280) {
-								a.openResult(item)
-							}
-						} else {
-							if posterCard(c, key, item.DisplayTitle(), item.DisplayYear(), tag,
-								api.PosterURL(item.PosterPath, "w342"), item.VoteAverage, 156) {
-								a.openResult(item)
-							}
-						}
+			rowBox := ui.Box(c.Key("shelf-strip-" + shelf.Slug)).
+				FillWidth().
+				MinHeight(stripHeight)
+			showCards := rowBox.InViewMargin(360)
+			rowBox.Children(func() {
+				ui.ScrollHorizontal(c.Key("shelf-row-" + shelf.Slug)).FillWidth().Children(func() {
+					if !showCards {
+						return
 					}
+					ui.Row(c).Gap(16).PaddingBottom(10).Children(func() {
+						for _, item := range shelf.Items {
+							tag := ""
+							if item.MediaType == "tv" {
+								tag = "SERIES"
+							}
+							key := fmt.Sprintf("card-%s-%s-%d", shelf.Slug, item.MediaType, item.ID)
+							if landscape {
+								imgURL := api.BackdropURL(item.BackdropPath, "w500")
+								if imgURL == "" {
+									imgURL = api.PosterURL(item.PosterPath, "w500")
+								}
+								if landscapeCard(c, key, item.DisplayTitle(), item.DisplayYear(), tag, imgURL, item.VoteAverage, 280) {
+									a.openResult(item)
+								}
+							} else {
+								if posterCard(c, key, item.DisplayTitle(), item.DisplayYear(), tag,
+									api.PosterURL(item.PosterPath, "w342"), item.VoteAverage, 156) {
+									a.openResult(item)
+								}
+							}
+						}
+					})
 				})
 			})
 		})
@@ -669,15 +387,11 @@ func (a *App) viewDirectorsBand(c *ui.Context, directors []api.DirectorCard) {
 	ui.Column(c).
 		FillWidth().
 		Background(bgObsidian).
-		Padding(38, edgeGutter, 52, edgeGutter).
-		Gap(18).
-		BorderWidth(1, 0, 0, 0).
-		BorderColor(borderHairline).
+		Padding(28, edgeGutter, 48, edgeGutter).
+		Gap(14).
 		Children(func() {
 			ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.End).
-				PaddingBottom(12).
-				BorderWidth(0, 0, 1, 0).
-				BorderColor(borderHairline).
+				PaddingBottom(8).
 				Children(func() {
 					ui.Text(c, "Directors").
 						FontSize(20).
@@ -714,24 +428,16 @@ func directorPortraitCard(c *ui.Context, key string, d api.DirectorCard, width f
 		Cursor(ui.CursorPointer)
 	hovered := card.Hovered()
 
-	targetBorder := borderHairline
-	targetTitle := inkPrimary
-	targetScale := float32(1.0)
-	targetColorOp := float32(0.0)
+	border := borderHairline
+	titleCol := inkPrimary
+	scale := float32(1.0)
+	colorFade := float32(1.0)
 	if hovered {
-		targetBorder = ui.RGB(215, 215, 215)
-		targetTitle = ctaBg
-		targetScale = 1.035
-		targetColorOp = 1.0
+		border = ui.RGB(215, 215, 215)
+		titleCol = ctaBg
+		scale = 1.035
+		colorFade = 0
 	}
-	border := card.AnimateColor("border", targetBorder, animHover)
-	titleCol := card.AnimateColor("title", targetTitle, animHover)
-	scale := card.AnimateTo("zoom", targetScale, animHover)
-	colorOp := card.AnimateTo("color", targetColorOp, ui.Animation{
-		Duration:  220 * time.Millisecond,
-		Ease:      ui.EaseOut,
-		NonMotion: true,
-	})
 
 	card.Children(func() {
 		ui.Box(c).
@@ -746,19 +452,18 @@ func directorPortraitCard(c *ui.Context, key string, d api.DirectorCard, width f
 					netimage.Image(c, u, netimage.Options{
 						Placeholder: bgSurface,
 						Fit:         ui.Cover,
-						MaxSide:     420,
-					}).Fill().Grayscale().TransformOrigin(0.5, 0.5).Scale(scale, scale)
-					// Color portrait crossfading in smoothly on hover
-					if colorOp > 0.01 {
-						netimage.Image(c, u, netimage.Options{
-							Placeholder: ui.Transparent,
-							Fit:         ui.Cover,
-							MaxSide:     420,
-						}).Absolute().Top(0).Left(0).Right(0).Bottom(0).
-							Opacity(colorOp).
-							TransformOrigin(0.5, 0.5).
-							Scale(scale, scale)
-					}
+						MaxSide:     280,
+						NoFade:      true,
+					}).Fill().Grayscale().TransformOrigin(0.5, 0.5).AnimatePose(ui.Pose{Scale: scale}, animHover)
+					// Color portrait always mounted, crossfading in smoothly on hover
+					netimage.Image(c, u, netimage.Options{
+						Placeholder: ui.Transparent,
+						Fit:         ui.Cover,
+						MaxSide:     280,
+						NoFade:      true,
+					}).Absolute().Top(0).Left(0).Right(0).Bottom(0).
+						TransformOrigin(0.5, 0.5).
+						AnimatePose(ui.Pose{Scale: scale, Fade: colorFade}, animHover)
 				} else {
 					ui.Box(c).Fill().Center().Children(func() {
 						ui.Text(c, d.Name).FontSize(12).TextColor(inkMuted).TextAlign(ui.Center).Padding(8)
@@ -1020,16 +725,15 @@ func (a *App) viewPagination(c *ui.Context, page, total int, onPage func(int)) {
 				AlignItems(ui.Center).
 				Radius(cardRadius).
 				Cursor(ui.CursorPointer)
-			targetBg, targetBorder, targetFg := ui.Transparent, borderStrong, inkSecondary
+			bg, borderCol, fg := ui.Transparent, borderStrong, inkSecondary
 			if prev.Hovered() {
-				targetBg = ui.RGBA(245, 245, 245, 0.08)
-				targetBorder = inkPrimary
-				targetFg = inkPrimary
+				bg = ui.RGBA(245, 245, 245, 0.08)
+				borderCol = inkPrimary
+				fg = inkPrimary
 			}
-			prev.Background(prev.AnimateColor("bg", targetBg, animHover)).
-				Border(1, prev.AnimateColor("border", targetBorder, animHover)).
+			prev.Background(bg).
+				Border(1, borderCol).
 				Children(func() {
-					fg := prev.AnimateColor("fg", targetFg, animHover)
 					ui.Icon(c, iconChevronLeftSVG).FontSize(12).TextColor(fg)
 					ui.Text(c, "PREV").FontSize(10.5).FontWeight(700).LetterSpacing(1.5).TextColor(fg)
 				})
@@ -1049,16 +753,15 @@ func (a *App) viewPagination(c *ui.Context, page, total int, onPage func(int)) {
 				AlignItems(ui.Center).
 				Radius(cardRadius).
 				Cursor(ui.CursorPointer)
-			targetBg, targetBorder, targetFg := ui.Transparent, borderStrong, inkSecondary
+			bg, borderCol, fg := ui.Transparent, borderStrong, inkSecondary
 			if next.Hovered() {
-				targetBg = ui.RGBA(245, 245, 245, 0.08)
-				targetBorder = inkPrimary
-				targetFg = inkPrimary
+				bg = ui.RGBA(245, 245, 245, 0.08)
+				borderCol = inkPrimary
+				fg = inkPrimary
 			}
-			next.Background(next.AnimateColor("bg", targetBg, animHover)).
-				Border(1, next.AnimateColor("border", targetBorder, animHover)).
+			next.Background(bg).
+				Border(1, borderCol).
 				Children(func() {
-					fg := next.AnimateColor("fg", targetFg, animHover)
 					ui.Text(c, "NEXT").FontSize(10.5).FontWeight(700).LetterSpacing(1.5).TextColor(fg)
 					ui.Icon(c, iconChevronRightSVG).FontSize(12).TextColor(fg)
 				})

@@ -216,7 +216,7 @@ func TestHomeAndNavigationRender(t *testing.T) {
 	tt := ui.NewTester(app.View, 1280, 800)
 	tt.Frame()
 
-	for _, want := range []string{"ORBIT", "Solaris", "PLAY", "The Collection", "Critically Acclaimed", "Andrei Tarkovsky"} {
+	for _, want := range []string{"ORBIT", "Solaris", "PLAY", "Critically Acclaimed", "Andrei Tarkovsky"} {
 		if !tt.HasText(want) {
 			t.Errorf("expected text %q on home screen, got texts: %v", want, tt.Texts())
 		}
@@ -229,13 +229,13 @@ func TestHomeAndNavigationRender(t *testing.T) {
 		}
 	}
 
-	// Switch hero edition 02
-	if err := tt.Click("02"); err != nil {
-		t.Fatalf("click edition 02: %v", err)
+	// Switch hero dot to Slide 2
+	if err := tt.Click("Slide 2"); err != nil {
+		t.Fatalf("click Slide 2: %v", err)
 	}
 	tt.Frame()
 	if !tt.HasText("Stalker") {
-		t.Fatalf("expected Stalker after switching hero to 02")
+		t.Fatalf("expected Stalker after switching hero to Slide 2")
 	}
 
 	// Open settings modal via accessible label
@@ -538,16 +538,16 @@ func TestPlayerSubtitlesPanelControls(t *testing.T) {
 		}
 	}
 
-	if err := tt.Click("−0.5S"); err != nil {
-		t.Fatalf("click −0.5S: %v", err)
+	if err := tt.Click("−0.5s"); err != nil {
+		t.Fatalf("click −0.5s: %v", err)
 	}
 	tt.Frame()
 	if app.subOffset != -500*time.Millisecond {
 		t.Fatalf("subOffset = %v, want -500ms", app.subOffset)
 	}
 
-	if err := tt.Click("+0.5S"); err != nil {
-		t.Fatalf("click +0.5S: %v", err)
+	if err := tt.Click("+0.5s"); err != nil {
+		t.Fatalf("click +0.5s: %v", err)
 	}
 	tt.Frame()
 	if app.subOffset != 0 {
@@ -562,8 +562,8 @@ func TestPlayerSubtitlesPanelControls(t *testing.T) {
 		t.Fatalf("subFontSize = %v, want 26", app.subFontSize)
 	}
 
-	if err := tt.Click("HIGH"); err != nil {
-		t.Fatalf("click pos HIGH: %v", err)
+	if err := tt.Click("High"); err != nil {
+		t.Fatalf("click pos High: %v", err)
 	}
 	tt.Frame()
 	if app.subBottom != 154 {
@@ -977,6 +977,48 @@ func TestMovieDetailTypographicCastLinksClickable(t *testing.T) {
 	}
 }
 
+func TestWatchedProgressRatioAndDetailBar(t *testing.T) {
+	if got := watchedProgressRatio(5*time.Second, 135); got != 0 {
+		t.Fatalf("5s should not show bar, got %v", got)
+	}
+	if got := watchedProgressRatio(30*time.Second, 0); got != 0 {
+		t.Fatalf("zero runtime should return 0, got %v", got)
+	}
+	if got := watchedProgressRatio(200*time.Minute, 135); got != 1 {
+		t.Fatalf("past runtime should clamp to 1, got %v", got)
+	}
+	mid := watchedProgressRatio(67*time.Minute+30*time.Second, 135)
+	if mid < 0.49 || mid > 0.51 {
+		t.Fatalf("half runtime should be ~0.5, got %v", mid)
+	}
+
+	app := NewApp(api.DefaultConfig(), nil, nil)
+	app.route = navEntry{kind: routeMovie, id: 14537}
+	app.titleProgress[titleProgressKey("movie", 14537, 0, 0)] = 42*time.Minute + 15*time.Second
+	app.movie = &api.MovieDetails{
+		ID:          14537,
+		Title:       "Harakiri",
+		ReleaseDate: "1962-09-16",
+		Runtime:     135,
+	}
+
+	tt := ui.NewTester(app.View, 1280, 800)
+	tt.Frame()
+
+	for _, want := range []string{"RESUME", "42:15 / 02:15:00"} {
+		if !tt.HasText(want) {
+			t.Fatalf("expected %q on movie detail with progress bar, got texts: %v", want, tt.Texts())
+		}
+	}
+
+	// >= 95% complete shows WATCHED label
+	app.titleProgress[titleProgressKey("movie", 14537, 0, 0)] = 132 * time.Minute
+	tt.Frame()
+	if !tt.HasText("WATCHED") {
+		t.Fatalf("expected WATCHED label when >= 95%% watched, got texts: %v", tt.Texts())
+	}
+}
+
 func TestContinueWatchingFilterAndPlacementAboveNowPlaying(t *testing.T) {
 	items := []streamer.CacheMeta{
 		{InfoHash: "dead", Title: "Empty Attempt", Kind: "movie", MediaID: 1},
@@ -1114,7 +1156,7 @@ func TestLibraryViewSeedingTabAndRowChipsRender(t *testing.T) {
 	}
 	ttRow := ui.NewTester(func(c *ui.Context) {
 		ui.Box(c).Fill().Background(bgObsidian).Children(func() {
-			app.viewLibraryRow(c, item, st)
+			app.viewLibraryRow(c, item, st, streamer.DownloadStatus{}, false)
 		})
 	}, 960, 200)
 	ttRow.Frame()

@@ -15,6 +15,15 @@ Prebuilt binaries for Linux, macOS, and Windows are published on **[GitHub Relea
 
 ## Development
 
+Live reload with `mygo dev` (`CGO_ENABLED=0` is automatic; `-background` keeps editor focus on rebuild):
+
+```bash
+cd desktop
+GOFLAGS="-tags=nowebtorrent" mygo dev -background
+```
+
+Or run directly:
+
 ```bash
 cd desktop
 CGO_ENABLED=0 go run -tags nowebtorrent .
@@ -61,6 +70,7 @@ Persisted at `<os.UserConfigDir()>/orbit-desktop/config.json` (editable from **S
 |---|---|
 | `Cmd/Ctrl + K` | Focus search bar |
 | `Space` | Play / Pause (in player) |
+| `←` / `→` | Seek back / forward 10s (in player) |
 | `M` | Mute / Unmute (in player) |
 | `F` | Toggle fullscreen (in player) |
 | `[` / `]` | Decrease / increase speed |

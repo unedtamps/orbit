@@ -81,9 +81,10 @@ jobs:
         run: |
           out="../dist/orbit-desktop-${{ matrix.label }}${{ matrix.ext }}"
           mkdir -p ../dist
+          short_sha="$(echo "${GITHUB_SHA}" | cut -c1-7)"
           go build -trimpath \
             -tags "mygo_noinspector nowebtorrent" \
-            -ldflags "-s -w -X github.com/egoist/mygo.production=1" \
+            -ldflags "-s -w -X github.com/egoist/mygo.production=1 -X github.com/unedtamps/orbit-desktop/internal/diag.Version=${GITHUB_REF_NAME:-dev} -X github.com/unedtamps/orbit-desktop/internal/diag.Commit=${short_sha:-unknown}" \
             -o "$out" .
 
       - name: Package artifact

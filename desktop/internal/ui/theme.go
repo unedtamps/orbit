@@ -51,19 +51,9 @@ var (
 		Ease:     ui.EaseOut,
 		Enter:    &ui.Motion{Opacity: 0, Y: 4},
 	}
-	animHeroSwap = ui.ElementTransition{
-		Duration: 260 * time.Millisecond,
-		Ease:     ui.EaseOut,
-		Enter:    &ui.Motion{Opacity: 0, Y: 8},
-		Exit:     &ui.Motion{Opacity: 0},
-	}
-	animBackdropSwap = ui.ElementTransition{
-		Duration: 360 * time.Millisecond,
-		Ease:     ui.EaseInOut,
-		Enter:    &ui.Motion{Opacity: 0},
-		Exit:     &ui.Motion{Opacity: 0},
-	}
-	animModalEnter = ui.ElementTransition{
+	animHeroCopy     = ui.Animation{Duration: 260 * time.Millisecond, Ease: ui.EaseOut}
+	animHeroBackdrop = ui.Animation{Duration: 360 * time.Millisecond, Ease: ui.EaseInOut}
+	animModalEnter   = ui.ElementTransition{
 		Duration: 180 * time.Millisecond,
 		Ease:     ui.EaseOut,
 		Enter:    &ui.Motion{Opacity: 0, Y: 8, Scale: 0.985},
@@ -164,13 +154,12 @@ func editorialBtn(c *ui.Context, key, label string, primary bool) bool {
 		Cursor(ui.CursorPointer).
 		Shrink(0)
 	if primary {
-		targetBg := ctaBg
+		bg := ctaBg
 		if b.Pressed() {
-			targetBg = ctaPressBg
+			bg = ctaPressBg
 		} else if b.Hovered() {
-			targetBg = ctaHoverBg
+			bg = ctaHoverBg
 		}
-		bg := b.AnimateColor("bg", targetBg, animHover)
 		b.Background(bg).Border(1, bg).Children(func() {
 			ui.Text(c, strings.ToUpper(label)).
 				FontSize(11).
@@ -180,21 +169,18 @@ func editorialBtn(c *ui.Context, key, label string, primary bool) bool {
 				SingleLine()
 		})
 	} else {
-		targetBg := ui.Transparent
-		targetBorder := borderStrong
-		targetFg := inkSecondary
+		bg := ui.Transparent
+		border := borderStrong
+		fg := inkSecondary
 		if b.Pressed() {
-			targetBg = bgSurfaceRaised
-			targetBorder = inkPrimary
-			targetFg = inkPrimary
+			bg = bgSurfaceRaised
+			border = inkPrimary
+			fg = inkPrimary
 		} else if b.Hovered() {
-			targetBg = ui.RGBA(245, 245, 245, 0.08)
-			targetBorder = inkPrimary
-			targetFg = inkPrimary
+			bg = ui.RGBA(245, 245, 245, 0.08)
+			border = inkPrimary
+			fg = inkPrimary
 		}
-		bg := b.AnimateColor("bg", targetBg, animHover)
-		border := b.AnimateColor("border", targetBorder, animHover)
-		fg := b.AnimateColor("fg", targetFg, animHover)
 		b.Background(bg).Border(1, border).Children(func() {
 			ui.Text(c, strings.ToUpper(label)).
 				FontSize(11).
@@ -215,13 +201,12 @@ func playPrimaryBtn(c *ui.Context, key, label string) bool {
 		AlignItems(ui.Center).
 		Cursor(ui.CursorPointer).
 		Shrink(0)
-	targetBg := ctaBg
+	bg := ctaBg
 	if b.Pressed() {
-		targetBg = ctaPressBg
+		bg = ctaPressBg
 	} else if b.Hovered() {
-		targetBg = ctaHoverBg
+		bg = ctaHoverBg
 	}
-	bg := b.AnimateColor("bg", targetBg, animHover)
 	b.Background(bg).Border(1, bg).Children(func() {
 		ui.Icon(c, iconPlaySVG).FontSize(11.5).TextColor(ctaInk)
 		ui.Text(c, strings.ToUpper(label)).
@@ -240,21 +225,18 @@ func compactGhostBtn(c *ui.Context, key, label string, active bool) bool {
 		Radius(cardRadius).
 		Cursor(ui.CursorPointer).
 		Shrink(0)
-	targetBg := ui.Transparent
-	targetBorder := borderHairline
-	targetFg := inkSecondary
+	bg := ui.Transparent
+	border := borderHairline
+	fg := inkSecondary
 	if active {
-		targetBg = ctaBg
-		targetBorder = ctaBg
-		targetFg = ctaInk
+		bg = ctaBg
+		border = ctaBg
+		fg = ctaInk
 	} else if b.Hovered() {
-		targetBg = ui.RGBA(245, 245, 245, 0.08)
-		targetBorder = borderStrong
-		targetFg = inkPrimary
+		bg = ui.RGBA(245, 245, 245, 0.08)
+		border = borderStrong
+		fg = inkPrimary
 	}
-	bg := b.AnimateColor("bg", targetBg, animHover)
-	border := b.AnimateColor("border", targetBorder, animHover)
-	fg := b.AnimateColor("fg", targetFg, animHover)
 	b.Background(bg).Border(1, border).Children(func() {
 		ui.Text(c, strings.ToUpper(label)).
 			FontSize(10).
@@ -273,17 +255,12 @@ func seeAllLink(c *ui.Context, key, label string) bool {
 		AlignItems(ui.Center).
 		Cursor(ui.CursorPointer).
 		Shrink(0)
-	targetFg := inkMuted
+	fg := inkMuted
+	shiftX := float32(0)
 	if b.Hovered() {
-		targetFg = inkPrimary
+		fg = inkPrimary
+		shiftX = 2.5
 	}
-	fg := b.AnimateColor("fg", targetFg, animHover)
-	shiftX := b.AnimateTo("chevX", func() float32 {
-		if b.Hovered() {
-			return 2.5
-		}
-		return 0
-	}(), animHover)
 	b.Children(func() {
 		ui.Text(c, strings.ToUpper(label)).
 			FontSize(10).
@@ -294,7 +271,7 @@ func seeAllLink(c *ui.Context, key, label string) bool {
 		ui.Icon(c, iconChevronRightSVG).
 			FontSize(11).
 			TextColor(fg).
-			Translate(shiftX, 0)
+			AnimatePose(ui.Pose{X: shiftX}, animHover)
 	})
 	return b.Clicked()
 }
@@ -334,17 +311,14 @@ func posterCard(c *ui.Context, key, title, year, mediaTag, imgURL string, rating
 		FocusRingColor(inkPrimary)
 	hovered := card.Hovered()
 
-	targetBorder := borderHairline
-	targetTitle := inkPrimary
-	targetScale := float32(1.0)
+	border := borderHairline
+	titleCol := inkPrimary
+	scale := float32(1.0)
 	if hovered {
-		targetBorder = ui.RGB(215, 215, 215)
-		targetTitle = ctaBg
-		targetScale = 1.035
+		border = ui.RGB(215, 215, 215)
+		titleCol = ctaBg
+		scale = 1.035
 	}
-	border := card.AnimateColor("border", targetBorder, animHover)
-	titleCol := card.AnimateColor("title", targetTitle, animHover)
-	scale := card.AnimateTo("zoom", targetScale, animHover)
 
 	card.Children(func() {
 		ui.Box(c).
@@ -358,8 +332,9 @@ func posterCard(c *ui.Context, key, title, year, mediaTag, imgURL string, rating
 					netimage.Image(c, imgURL, netimage.Options{
 						Placeholder: bgSurface,
 						Fit:         ui.Cover,
-						MaxSide:     540,
-					}).Fill().TransformOrigin(0.5, 0.5).Scale(scale, scale)
+						MaxSide:     320,
+						NoFade:      true,
+					}).Fill().TransformOrigin(0.5, 0.5).AnimatePose(ui.Pose{Scale: scale}, animHover)
 				} else {
 					ui.Box(c).Fill().Center().Padding(10).Children(func() {
 						ui.Text(c, title).
@@ -433,17 +408,14 @@ func landscapeCard(c *ui.Context, key, title, year, mediaTag, imgURL string, rat
 		FocusRingColor(inkPrimary)
 	hovered := card.Hovered()
 
-	targetBorder := borderHairline
-	targetTitle := inkPrimary
-	targetScale := float32(1.0)
+	border := borderHairline
+	titleCol := inkPrimary
+	scale := float32(1.0)
 	if hovered {
-		targetBorder = ui.RGB(215, 215, 215)
-		targetTitle = ctaBg
-		targetScale = 1.03
+		border = ui.RGB(215, 215, 215)
+		titleCol = ctaBg
+		scale = 1.03
 	}
-	border := card.AnimateColor("border", targetBorder, animHover)
-	titleCol := card.AnimateColor("title", targetTitle, animHover)
-	scale := card.AnimateTo("zoom", targetScale, animHover)
 
 	card.Children(func() {
 		ui.Box(c).
@@ -457,8 +429,9 @@ func landscapeCard(c *ui.Context, key, title, year, mediaTag, imgURL string, rat
 					netimage.Image(c, imgURL, netimage.Options{
 						Placeholder: bgSurface,
 						Fit:         ui.Cover,
-						MaxSide:     640,
-					}).Fill().TransformOrigin(0.5, 0.5).Scale(scale, scale)
+						MaxSide:     420,
+						NoFade:      true,
+					}).Fill().TransformOrigin(0.5, 0.5).AnimatePose(ui.Pose{Scale: scale}, animHover)
 				} else {
 					ui.Box(c).Fill().Center().Padding(14).Children(func() {
 						ui.Text(c, title).
@@ -516,83 +489,54 @@ func landscapeCard(c *ui.Context, key, title, year, mediaTag, imgURL string, rat
 	return card.Clicked()
 }
 
-// spineCard renders a numbered archival ivory Criterion Collection spine card.
-func spineCard(c *ui.Context, key string, spineNo int, item api.SearchResult, width float32) bool {
-	height := width * 1.5
-	card := ui.ButtonBase(c.Key(key)).
-		Column().
-		Justify(ui.Start).
-		AlignItems(ui.Stretch).
-		Width(width).
-		Gap(8).
-		Shrink(0).
-		Cursor(ui.CursorPointer).
-		FocusRing(true).
-		FocusRingColor(ivoryInk)
-	hovered := card.Hovered()
-
-	targetBorder := ui.RGBA(15, 15, 15, 0.14)
-	targetScale := float32(1.0)
-	if hovered {
-		targetBorder = ivoryInk
-		targetScale = 1.035
+// watchedProgressRatio returns the watched fraction in [0, 1] for a saved
+// playback position against a TMDB runtime in minutes. Returns 0 for positions
+// at or below 5 seconds or missing runtime.
+func watchedProgressRatio(pos time.Duration, runtimeMins int) float32 {
+	if pos <= 5*time.Second || runtimeMins <= 0 {
+		return 0
 	}
-	borderCol := card.AnimateColor("border", targetBorder, animHover)
-	scale := card.AnimateTo("zoom", targetScale, animHover)
+	total := time.Duration(runtimeMins) * time.Minute
+	r := float32(pos) / float32(total)
+	if r < 0 {
+		return 0
+	}
+	if r > 1 {
+		return 1
+	}
+	return r
+}
 
-	card.Children(func() {
-		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).
-			PaddingBottom(5).
-			BorderWidth(0, 0, 1, 0).
-			BorderColor(ivoryRule).
-			Children(func() {
-				ui.Textf(c, "NO. %03d", spineNo).
-					FontSize(10).
-					FontWeight(700).
-					LetterSpacing(1.6).
-					TextColor(ivoryInk).
-					FontFeatures("tnum").
-					SingleLine()
-				if yr := item.DisplayYear(); yr != "" {
-					ui.Text(c, yr).
-						FontSize(10).
-						TextColor(ivoryMuted).
-						FontFeatures("tnum").
-						SingleLine()
-				}
-			})
-		ui.Box(c).
-			Size(width, height).
-			Background(ui.RGB(228, 224, 214)).
-			Border(1, borderCol).
-			Radius(cardRadius).
-			Clip().
-			Children(func() {
-				if u := api.PosterURL(item.PosterPath, "w342"); u != "" {
-					netimage.Image(c, u, netimage.Options{
-						Placeholder: ui.RGB(228, 224, 214),
-						Fit:         ui.Cover,
-						MaxSide:     540,
-					}).Fill().TransformOrigin(0.5, 0.5).Scale(scale, scale)
-				} else {
-					ui.Box(c).Fill().Center().Padding(10).Children(func() {
-						ui.Text(c, item.DisplayTitle()).
-							FontSize(12).
-							FontWeight(600).
-							TextColor(ivoryMuted).
-							TextAlign(ui.Center).
-							MaxLines(3)
-					})
-				}
-			})
-		ui.Text(c, item.DisplayTitle()).
-			FontSize(12.5).
-			FontWeight(600).
-			TextColor(ivoryInk).
-			SingleLine().
-			Ellipsis("…")
-	})
-	return card.Clicked()
+// watchedHairlineBar draws a razor-thin Criterion Channel amber-gold progress
+// bar (or green when completed) with a sharp rectangular edge.
+func watchedHairlineBar(c *ui.Context, width, height, ratio float32, completed bool) {
+	if ratio <= 0 && !completed {
+		return
+	}
+	if completed {
+		ratio = 1
+	}
+	if ratio > 1 {
+		ratio = 1
+	}
+	fillCol := accentGold
+	if completed {
+		fillCol = accentGreen
+	}
+	fillW := width * ratio
+	if ratio > 0 && fillW < 4 {
+		fillW = 4
+	}
+	if fillW > width {
+		fillW = width
+	}
+	ui.Box(c).
+		Size(width, height).
+		Background(ui.RGBA(255, 255, 255, 0.16)).
+		Clip().
+		Children(func() {
+			ui.Box(c).Size(fillW, height).Background(fillCol)
+		})
 }
 
 func formatRuntime(mins int) string {

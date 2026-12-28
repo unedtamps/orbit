@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/netimage"
 	"github.com/unedtamps/orbit-desktop/internal/api"
+	"github.com/unedtamps/orbit-desktop/internal/streamer"
 )
 
 func (a *App) viewMovie(c *ui.Context) {
@@ -31,9 +32,16 @@ func (a *App) viewMovie(c *ui.Context) {
 	}
 	m := a.movie
 
+	saved := a.titleProgress[titleProgressKey("movie", m.ID, 0, 0)]
+	watchedRatio := watchedProgressRatio(saved, m.Runtime)
+	watchedTotal := time.Duration(m.Runtime) * time.Minute
 	playLabel := "Play"
-	if saved := a.titleProgress[titleProgressKey("movie", m.ID, 0, 0)]; saved > 5*time.Second {
-		playLabel = "Resume · " + formatDurationClock(saved)
+	if saved > 5*time.Second {
+		if watchedRatio > 0 {
+			playLabel = "Resume"
+		} else {
+			playLabel = "Resume · " + formatDurationClock(saved)
+		}
 	}
 
 	ui.Scroll(c).Fill().TrackScroll(&a.detailScroll).Children(func() {
@@ -53,8 +61,15 @@ func (a *App) viewMovie(c *ui.Context) {
 				overview:     m.Overview,
 				director:     m.Director(),
 				playLabel:    playLabel,
+				watchedPos:   saved,
+				watchedTotal: watchedTotal,
+				watchedRatio: watchedRatio,
+				download:     a.movieDownloadStatus(m.ID),
 				onPlay: func() {
 					a.playMovieWithPoster(m.ID, m.Title, m.PosterPath, a.movieMagnets)
+				},
+				onDownload: func() {
+					a.handleMovieDownloadClick(m)
 				},
 			})
 
@@ -65,6 +80,8 @@ func (a *App) viewMovie(c *ui.Context) {
 			}
 		})
 	})
+
+	a.viewDownloadPicker(c)
 }
 
 func (a *App) viewTV(c *ui.Context) {
@@ -169,10 +186,14 @@ func (a *App) viewEpisodeList(c *ui.Context, tv *api.TVDetails) {
 		for _, episode := range a.season.Episodes {
 			ep := episode
 			epKey := titleProgressKey("episode", tv.ID, a.selectedSeason, ep.EpisodeNumber)
+			saved := a.titleProgress[epKey]
 			playLabel := "Play"
-			if saved := a.titleProgress[epKey]; saved > 5*time.Second {
+			if saved > 5*time.Second {
 				playLabel = "Resume"
 			}
+			epWatched := a.isEpisodeWatched(tv.ID, a.selectedSeason, ep.EpisodeNumber)
+			epRatio := watchedProgressRatio(saved, ep.Runtime)
+			epTotal := time.Duration(ep.Runtime) * time.Minute
 
 			row := ui.Row(c.Key(fmt.Sprintf("ep-%d-%d", ep.SeasonNumber, ep.EpisodeNumber))).
 				FillWidth().
@@ -181,27 +202,30 @@ func (a *App) viewEpisodeList(c *ui.Context, tv *api.TVDetails) {
 				AlignItems(ui.Center).
 				Radius(cardRadius)
 			hovered := row.Hovered()
-			targetBg := bgSurface
-			targetBorder := borderHairline
-			targetScale := float32(1.0)
+			rowBg := bgSurface
+			rowBorder := borderHairline
+			stillScale := float32(1.0)
 			if hovered {
-				targetBg = bgSurfaceHover
-				targetBorder = borderStrong
-				targetScale = 1.035
+				rowBg = bgSurfaceHover
+				rowBorder = borderStrong
+				stillScale = 1.035
 			}
-			bg := row.AnimateColor("bg", targetBg, animHover)
-			border := row.AnimateColor("border", targetBorder, animHover)
-			stillScale := row.AnimateTo("zoom", targetScale, animHover)
 
-			row.Background(bg).Border(1, border).Children(func() {
+			row.Background(rowBg).Border(1, rowBorder).Children(func() {
 				// Episode still thumbnail
 				if u := api.BackdropURL(ep.StillPath, "w300"); u != "" {
 					ui.Box(c).Size(136, 76).Background(bgTrueBlack).Radius(cardRadius).Clip().Shrink(0).Children(func() {
 						netimage.Image(c, u, netimage.Options{
 							Placeholder: bgTrueBlack,
 							Fit:         ui.Cover,
-							MaxSide:     360,
-						}).Fill().TransformOrigin(0.5, 0.5).Scale(stillScale, stillScale)
+							MaxSide:     240,
+							NoFade:      true,
+						}).Fill().TransformOrigin(0.5, 0.5).AnimatePose(ui.Pose{Scale: stillScale}, animHover)
+						if epRatio > 0 || epWatched {
+							ui.Box(c).Absolute().Bottom(0).Left(0).Right(0).Height(3).Children(func() {
+								watchedHairlineBar(c, 136, 3, epRatio, epWatched)
+							})
+						}
 					})
 				}
 
@@ -219,8 +243,14 @@ func (a *App) viewEpisodeList(c *ui.Context, tv *api.TVDetails) {
 							SingleLine().
 							Ellipsis("…").
 							Grow(1)
-						if a.isEpisodeWatched(tv.ID, a.selectedSeason, ep.EpisodeNumber) {
+						if epWatched {
 							tagBadge(c, "Watched", accentGreen.Alpha(0.16), accentGreen, accentGreen.Alpha(0.45))
+						} else if epRatio > 0 && epTotal > 0 {
+							ui.Textf(c, "%s / %s", formatDurationClock(saved), formatDurationClock(epTotal)).
+								FontSize(10.5).
+								TextColor(accentGold).
+								FontFeatures("tnum").
+								Shrink(0)
 						}
 						if ep.Runtime > 0 {
 							ui.Text(c, formatRuntime(ep.Runtime)).
@@ -295,7 +325,8 @@ func (a *App) viewPerson(c *ui.Context) {
 						netimage.Image(c, u, netimage.Options{
 							Placeholder: bgSurface,
 							Fit:         ui.Cover,
-							MaxSide:     540,
+							MaxSide:     380,
+							NoFade:      true,
 						}).Fill()
 					}
 				})
@@ -400,7 +431,12 @@ type detailHeroProps struct {
 	overview     string
 	director     *api.CrewMember
 	playLabel    string
+	watchedPos   time.Duration
+	watchedTotal time.Duration
+	watchedRatio float32
+	download     *streamer.DownloadStatus
 	onPlay       func()
+	onDownload   func()
 }
 
 func (a *App) viewDetailHero(c *ui.Context, p detailHeroProps) {
@@ -413,7 +449,7 @@ func (a *App) viewDetailHero(c *ui.Context, p detailHeroProps) {
 			netimage.Image(c, u, netimage.Options{
 				Placeholder: bgTrueBlack,
 				Fit:         ui.Cover,
-				MaxSide:     1600,
+				MaxSide:     1280,
 			}).Fill()
 		}
 		// Vertical cinema scrim
@@ -449,8 +485,13 @@ func (a *App) viewDetailHero(c *ui.Context, p detailHeroProps) {
 						netimage.Image(c, u, netimage.Options{
 							Placeholder: bgSurface,
 							Fit:         ui.Cover,
-							MaxSide:     540,
+							MaxSide:     380,
 						}).Fill()
+					}
+					if p.watchedRatio > 0 {
+						ui.Box(c).Absolute().Bottom(0).Left(0).Right(0).Height(3).Children(func() {
+							watchedHairlineBar(c, 188, 3, p.watchedRatio, p.watchedRatio >= 0.95)
+						})
 					}
 				})
 
@@ -484,9 +525,8 @@ func (a *App) viewDetailHero(c *ui.Context, p detailHeroProps) {
 								targetCol = accentGold
 								dirBtn.Underline()
 							}
-							col := dirBtn.AnimateColor("fg", targetCol, animHover)
 							dirBtn.Children(func() {
-								ui.Text(c, p.director.Name).FontSize(12.5).FontWeight(700).TextColor(col)
+								ui.Text(c, p.director.Name).FontSize(12.5).FontWeight(700).TextColor(targetCol)
 							})
 							if dirBtn.Clicked() {
 								a.openDirector(p.director.ID)
@@ -507,9 +547,33 @@ func (a *App) viewDetailHero(c *ui.Context, p detailHeroProps) {
 						if lbl == "" {
 							lbl = "Play"
 						}
-						ui.Row(c).MarginTop(6).Children(func() {
-							if playPrimaryBtn(c, "detail-play", lbl) {
-								p.onPlay()
+						ui.Column(c).Gap(10).MarginTop(6).AlignItems(ui.Start).Children(func() {
+							ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+								if playPrimaryBtn(c, "detail-play", lbl) {
+									p.onPlay()
+								}
+								if p.onDownload != nil {
+									a.downloadHeroButton(c, p.download, p.onDownload)
+								}
+							})
+							if p.watchedRatio > 0 && p.watchedTotal > 0 {
+								completed := p.watchedRatio >= 0.95
+								meta := fmt.Sprintf("%s / %s", formatDurationClock(p.watchedPos), formatDurationClock(p.watchedTotal))
+								metaCol := ui.RGBA(245, 245, 245, 0.58)
+								if completed {
+									meta = "WATCHED"
+									metaCol = accentGreen
+								}
+								ui.Row(c.Key("detail-watched-bar")).Gap(12).AlignItems(ui.Center).Children(func() {
+									watchedHairlineBar(c, 220, 2, p.watchedRatio, completed)
+									ui.Text(c, meta).
+										FontSize(10.5).
+										FontWeight(600).
+										LetterSpacing(0.8).
+										TextColor(metaCol).
+										FontFeatures("tnum").
+										SingleLine()
+								})
 							}
 						})
 					}
@@ -536,13 +600,12 @@ func (a *App) viewCastStrip(c *ui.Context, cast []api.CastMember) {
 					targetCol = accentGold
 					btn.Underline()
 				}
-				col := btn.AnimateColor("fg", targetCol, animHover)
 				btn.Children(func() {
 					ui.Text(c, member.Name).
 						FontSize(13.5).
 						FontWeight(500).
 						LetterSpacing(0.15).
-						TextColor(col).
+						TextColor(targetCol).
 						SingleLine()
 				})
 				if btn.Clicked() {

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -202,6 +203,133 @@ func TestConfigDefaultsLoadSave(t *testing.T) {
 	}
 	if decoded.CacheMaxGB != 0 || decoded.CacheDir != DefaultCacheDir() {
 		t.Fatalf("expected clamped CacheMaxGB=0 and default CacheDir, got %+v", decoded)
+	}
+}
+
+func TestHardwareDecodeConfig(t *testing.T) {
+	if DefaultConfig().HardwareDecode {
+		t.Fatalf("expected HardwareDecode default false")
+	}
+
+	tmpDir := t.TempDir()
+	path := filepath.Join(tmpDir, "config.json")
+	if err := saveConfigToPath(path, Config{BaseURL: "http://hw.local:9999", HardwareDecode: true}); err != nil {
+		t.Fatalf("saveConfigToPath(HardwareDecode=true) failed: %v", err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read config failed: %v", err)
+	}
+	var decoded Config
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatalf("unmarshal config failed: %v", err)
+	}
+	if !decoded.HardwareDecode {
+		t.Fatalf("expected HardwareDecode=true in saved JSON, got %s", raw)
+	}
+
+	t.Setenv("XDG_CONFIG_HOME", tmpDir)
+	t.Setenv("HOME", tmpDir)
+	cfgPath, err := configFilePath()
+	if err != nil {
+		t.Fatalf("configFilePath failed: %v", err)
+	}
+	if err := saveConfigToPath(cfgPath, Config{BaseURL: "http://hw.local:9999", HardwareDecode: true}); err != nil {
+		t.Fatalf("saveConfigToPath to cfgPath failed: %v", err)
+	}
+	if got := LoadConfig(); !got.HardwareDecode {
+		t.Fatalf("expected HardwareDecode=true after LoadConfig, got %+v", got)
+	}
+	if err := saveConfigToPath(cfgPath, Config{BaseURL: "http://hw.local:9999", HardwareDecode: false}); err != nil {
+		t.Fatalf("saveConfigToPath false failed: %v", err)
+	}
+	if got := LoadConfig(); got.HardwareDecode {
+		t.Fatalf("expected HardwareDecode=false after LoadConfig, got %+v", got)
+	}
+}
+
+func TestConfigureVideoDecoderEnv(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("only applies on Linux")
+	}
+
+	prevRank, hadRank := os.LookupEnv("GST_PLUGIN_FEATURE_RANK")
+	prevOrbitHw, hadOrbitHw := os.LookupEnv("ORBIT_HW_DECODE")
+	prevManaged := orbitManagedGSTRank
+	t.Cleanup(func() {
+		orbitManagedGSTRank = prevManaged
+		if hadRank {
+			_ = os.Setenv("GST_PLUGIN_FEATURE_RANK", prevRank)
+		} else {
+			_ = os.Unsetenv("GST_PLUGIN_FEATURE_RANK")
+		}
+		if hadOrbitHw {
+			_ = os.Setenv("ORBIT_HW_DECODE", prevOrbitHw)
+		} else {
+			_ = os.Unsetenv("ORBIT_HW_DECODE")
+		}
+	})
+
+	_ = os.Unsetenv("GST_PLUGIN_FEATURE_RANK")
+	_ = os.Unsetenv("ORBIT_HW_DECODE")
+	orbitManagedGSTRank = false
+
+	// Disable HW decode: Orbit sets the plugin rank and marks it managed.
+	ConfigureVideoDecoderEnv(false)
+	if got := os.Getenv("GST_PLUGIN_FEATURE_RANK"); !strings.Contains(got, "nvh264dec:NONE") || !strings.Contains(got, "cudaconvert:NONE") {
+		t.Fatalf("expected disabled GPU plugin rank, got %q", got)
+	}
+	if !orbitManagedGSTRank {
+		t.Fatalf("expected orbitManagedGSTRank=true after disabling")
+	}
+
+	// Re-enable HW decode: Orbit unsets its own value.
+	ConfigureVideoDecoderEnv(true)
+	if got, ok := os.LookupEnv("GST_PLUGIN_FEATURE_RANK"); ok {
+		t.Fatalf("expected GST_PLUGIN_FEATURE_RANK unset after enabling, got %q", got)
+	}
+	if orbitManagedGSTRank {
+		t.Fatalf("expected orbitManagedGSTRank=false after enabling")
+	}
+
+	// A user-set rank is never overwritten.
+	if err := os.Setenv("GST_PLUGIN_FEATURE_RANK", "myplg:PRIMARY"); err != nil {
+		t.Fatalf("setenv failed: %v", err)
+	}
+	orbitManagedGSTRank = false
+	ConfigureVideoDecoderEnv(false)
+	if got := os.Getenv("GST_PLUGIN_FEATURE_RANK"); got != "myplg:PRIMARY" {
+		t.Fatalf("expected user GST_PLUGIN_FEATURE_RANK untouched, got %q", got)
+	}
+	if orbitManagedGSTRank {
+		t.Fatalf("expected orbitManagedGSTRank=false when respecting user env")
+	}
+	_ = os.Unsetenv("GST_PLUGIN_FEATURE_RANK")
+
+	// ORBIT_HW_DECODE=1 forces hardware decoding on.
+	if err := os.Setenv("ORBIT_HW_DECODE", "1"); err != nil {
+		t.Fatalf("setenv ORBIT_HW_DECODE failed: %v", err)
+	}
+	ConfigureVideoDecoderEnv(false)
+	if got, ok := os.LookupEnv("GST_PLUGIN_FEATURE_RANK"); ok {
+		t.Fatalf("expected no rank env with ORBIT_HW_DECODE=1, got %q", got)
+	}
+
+	// ORBIT_HW_DECODE=1 also unsets a rank Orbit previously managed.
+	_ = os.Unsetenv("ORBIT_HW_DECODE")
+	ConfigureVideoDecoderEnv(false)
+	if !orbitManagedGSTRank {
+		t.Fatalf("expected orbitManagedGSTRank=true")
+	}
+	if err := os.Setenv("ORBIT_HW_DECODE", "true"); err != nil {
+		t.Fatalf("setenv ORBIT_HW_DECODE failed: %v", err)
+	}
+	ConfigureVideoDecoderEnv(false)
+	if got, ok := os.LookupEnv("GST_PLUGIN_FEATURE_RANK"); ok {
+		t.Fatalf("expected managed rank unset with ORBIT_HW_DECODE=true, got %q", got)
+	}
+	if orbitManagedGSTRank {
+		t.Fatalf("expected orbitManagedGSTRank=false")
 	}
 }
 

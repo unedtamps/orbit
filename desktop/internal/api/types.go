@@ -21,6 +21,7 @@ type Config struct {
 	MaxUploadKBps       int     `json:"max_upload_kbps"`  // default 1024 (1 MB/s); 0 = unlimited
 	MaxSeedRatio        float64 `json:"max_seed_ratio"`   // default 2.0; 0 = unlimited
 	MaxActiveSeeds      int     `json:"max_active_seeds"` // default 3
+	HardwareDecode      bool    `json:"hardware_decode,omitempty"`
 }
 
 func buildTMDBImageURL(path, size, defaultSize string) string {

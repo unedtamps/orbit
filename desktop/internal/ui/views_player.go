@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui/netimage"
 	"github.com/egoist/mygo/ui/video"
 	"github.com/unedtamps/orbit-desktop/internal/api"
+	"github.com/unedtamps/orbit-desktop/internal/diag"
 	"github.com/unedtamps/orbit-desktop/internal/streamer"
 )
 
@@ -25,8 +26,8 @@ const (
 	stallBufferNudgeDelay       = 3 * time.Second
 	stallNudgeCooldown          = 5 * time.Second
 	stallMaxNudges              = 3
-	stallMinContiguousBytes     = 4 << 20  // 4 MiB contiguous ahead of playhead
-	stallRemuxContiguousBytes   = 8 << 20  // 8 MiB contiguous ahead before auto-remux fallback
+	stallMinContiguousBytes     = 4 << 20 // 4 MiB contiguous ahead of playhead
+	stallRemuxContiguousBytes   = 8 << 20 // 8 MiB contiguous ahead before auto-remux fallback
 	stallLoadingRemuxDelay      = 12 * time.Second
 	stallLoadingContiguousBytes = 16 << 20 // 16 MiB contiguous from byte 0 while still !Ready
 )
@@ -502,6 +503,7 @@ func (a *App) runFailoverQueueCandidates(
 }
 
 func (a *App) failPlayback(gen uint64, msg string) {
+	diag.Warn("player", "playback failed", "title", a.playerTitle, "msg", msg)
 	a.update(func() {
 		if a.streamGen.Load() != gen {
 			return
@@ -554,6 +556,7 @@ func (a *App) openStreamForSession(sess *streamer.Session, remux bool, startAt t
 	}
 	a.playerErr = ""
 	a.player = p
+	diag.Info("player", "stream opened", "title", a.playerTitle, "remux", remux, "local", !remux && sess.LocalPath() != "", "start_s", startAt.Seconds(), "quality", a.activeQuality)
 	if a.playbackRate > 0 && a.playbackRate != 1 {
 		p.SetRate(a.playbackRate)
 	}
@@ -1059,6 +1062,12 @@ func (a *App) stopPlaybackKeepProgress() {
 	a.showServerMenu = false
 	a.showStreamStats = false
 	a.showEpisodeSidebar = false
+	a.subTrack = nil
+	a.subIdx = -1
+	a.subStatus = ""
+	a.customSubName = ""
+	a.playerPointerValid = false
+	a.playerLastMoveAt = time.Time{}
 }
 
 func (a *App) handleDecoderFailure() {
@@ -1277,11 +1286,50 @@ func shouldPrefetchNextEpisode(enabled, batchMode, activeComplete bool, dlPct fl
 	return dur > 0 && curPos >= dur*7/10
 }
 
-func shouldShowCenterTransport(hasPlayer, ready, buffering, hasErr, starting, playing, hovered, menusOpen bool) bool {
+const playerControlsIdleTimeout = 2500 * time.Millisecond
+
+func (a *App) wakePlayerControls() {
+	a.playerLastMoveAt = time.Now()
+}
+
+// updatePlayerPointerActivity tracks real pointer movement (instead of
+// permanent Hover) so controls and cursor auto-hide after idle playback.
+func (a *App) updatePlayerPointerActivity(c *ui.Context, playerBox ui.Element, now time.Time, playingAndClear bool) bool {
+	if a.playerLastMoveAt.IsZero() {
+		a.playerLastMoveAt = now
+	}
+	if px, py, over := playerBox.PointerPosition(); over {
+		if !a.playerPointerValid ||
+			math.Abs(float64(px-a.playerPointerX)) >= 1.5 ||
+			math.Abs(float64(py-a.playerPointerY)) >= 1.5 {
+			a.playerPointerX = px
+			a.playerPointerY = py
+			a.playerPointerValid = true
+			a.playerLastMoveAt = now
+		}
+	} else {
+		a.playerPointerValid = false
+	}
+
+	elapsed := now.Sub(a.playerLastMoveAt)
+	if elapsed < playerControlsIdleTimeout {
+		if playingAndClear {
+			remaining := playerControlsIdleTimeout - elapsed
+			if remaining < 50*time.Millisecond {
+				remaining = 50 * time.Millisecond
+			}
+			c.After(remaining)
+		}
+		return true
+	}
+	return false
+}
+
+func shouldShowCenterTransport(hasPlayer, ready, buffering, hasErr, starting, playing, active, menusOpen bool) bool {
 	if !hasPlayer || !ready || buffering || hasErr || starting || menusOpen {
 		return false
 	}
-	return !playing || hovered
+	return !playing || active
 }
 
 func boolToFloat(v bool) float32 {
@@ -1449,6 +1497,7 @@ func (a *App) maybeRecoverPlaybackStall(now time.Time) {
 		a.stallNudges++
 		a.lastNudgeAt = now
 		a.stallSince = now
+		diag.Warn("player", "stall watchdog nudge", "nudge", a.stallNudges, "pos_s", curPos.Seconds(), "buffering", buffering, "contiguous_mb", contiguousAhead/(1<<20))
 		p.Seek(curPos)
 		p.Play()
 	case stallActionRemux:
@@ -1457,6 +1506,7 @@ func (a *App) maybeRecoverPlaybackStall(now time.Time) {
 		if resumeAt <= 0 {
 			resumeAt = a.resumePos
 		}
+		diag.Warn("player", "stall watchdog remux fallback", "pos_s", resumeAt.Seconds(), "ready", ready, "contiguous_mb", contiguousAhead/(1<<20))
 		a.openStreamForSession(sess, true, resumeAt)
 	}
 }
@@ -1551,7 +1601,15 @@ func (a *App) viewPlayer(c *ui.Context) {
 	}
 
 	if a.player != nil || a.playerStarting || a.streamActive {
-		c.After(200 * time.Millisecond)
+		ready := a.player != nil && a.player.Ready()
+		playing := a.player != nil && a.player.Playing()
+		buffering := a.player != nil && a.player.Buffering()
+		active := a.playerStarting || !ready || buffering || playing || a.showStreamStats
+		if active {
+			c.After(250 * time.Millisecond)
+		} else if a.streamActive {
+			c.After(1 * time.Second)
+		}
 	}
 
 	playerBox := ui.Box(c).Fill().Background(ui.RGB(0, 0, 0)).Clip()
@@ -1569,8 +1627,17 @@ func (a *App) viewPlayer(c *ui.Context) {
 		}
 	}
 	dragOver := playerBox.FileDragOver()
-	hovered := playerBox.Hovered()
 	dismissOpen := a.showSubMenu || a.showSpeedMenu || a.showServerMenu || a.showQualityMenu || a.showEpisodeSidebar
+	hasPlayer := a.player != nil
+	ready := hasPlayer && a.player.Ready()
+	buffering := hasPlayer && a.player.Buffering()
+	playing := hasPlayer && a.player.Playing()
+	playingAndClear := hasPlayer && ready && !buffering && playing && !a.playerStarting && a.playerErr == "" && !dismissOpen && !a.showStreamStats
+	controlsActive := a.updatePlayerPointerActivity(c, playerBox, time.Now(), playingAndClear)
+	showChrome := !playingAndClear || controlsActive
+	if !showChrome {
+		playerBox.Cursor(ui.CursorNone)
+	}
 
 	playerBox.Children(func() {
 		// Native GPU video surface
@@ -1638,19 +1705,19 @@ func (a *App) viewPlayer(c *ui.Context) {
 
 		// Criterion Channel minimal center transport overlay (-10s · ▶/❚❚ · +10s)
 		showCenter := shouldShowCenterTransport(
-			a.player != nil,
-			a.player != nil && a.player.Ready(),
-			a.player != nil && a.player.Buffering(),
+			hasPlayer,
+			ready,
+			buffering,
 			a.playerErr != "",
 			a.playerStarting,
-			a.player != nil && a.player.Playing(),
-			hovered,
+			playing,
+			controlsActive,
 			dismissOpen,
 		)
 		a.viewPlayerCenterTransport(c, showCenter)
 
 		// Ultra-clean top bar (Close + quiet title + corner stream progress)
-		a.viewPlayerTopBar(c)
+		a.viewPlayerTopBar(c, showChrome)
 
 		// Smoothly fading dim layer under the episode sidebar (PassThrough so it never traps input)
 		if a.playerKind == "episode" {
@@ -1681,7 +1748,7 @@ func (a *App) viewPlayer(c *ui.Context) {
 
 		// Criterion minimal bottom control bar + amber-gold scrub rail
 		if a.player != nil {
-			a.viewPlayerBottomBar(c)
+			a.viewPlayerBottomBar(c, showChrome)
 		}
 
 		// Collapsible animated TV episode sidebar (batch + single-episode modes)
@@ -1724,24 +1791,25 @@ func (a *App) viewPlayer(c *ui.Context) {
 }
 
 func (a *App) viewPlayerCenterTransport(c *ui.Context, show bool) {
+	animFade := ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseOut}
+	targetFade := float32(1)
+	targetScale := float32(0.96)
+	if show {
+		targetFade = 0
+		targetScale = 1
+	}
 	wrap := ui.Box(c.Key("pl-center-transport")).
 		Absolute().Top(68).Left(0).Right(0).Bottom(86).
 		Center().
-		PassThrough()
-	fade := wrap.AnimateTo("center-fade", boolToFloat(show), ui.Animation{
-		Duration: 180 * time.Millisecond,
-		Ease:     ui.EaseOut,
-	})
-	if !show && fade <= 0.02 {
-		wrap.Opacity(0).IgnoreInput(true)
-		return
-	}
+		PassThrough().
+		AnimatePose(ui.Pose{Fade: targetFade}, animFade)
 
-	wrap.Opacity(fade).Children(func() {
+	wrap.Children(func() {
 		cluster := ui.Row(c.Key("pl-center-cluster")).
 			Gap(28).
 			AlignItems(ui.Center).
-			Scale(0.96+0.04*fade, 0.96+0.04*fade).
+			TransformOrigin(0.5, 0.5).
+			AnimatePose(ui.Pose{Scale: targetScale}, animFade).
 			IgnoreInput(!show)
 		cluster.Children(func() {
 			// -10s seek back
@@ -1762,8 +1830,8 @@ func (a *App) viewPlayerCenterTransport(c *ui.Context, show bool) {
 				backBorder = ui.RGBA(255, 255, 255, 0.45)
 			}
 			backBtn.
-				Background(backBtn.AnimateColor("bg", backTarget, ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut})).
-				Border(1, backBtn.AnimateColor("bd", backBorder, ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut})).
+				Background(backTarget).
+				Border(1, backBorder).
 				Children(func() {
 					ui.Icon(c, iconSeekBackSVG).FontSize(26).TextColor(inkPrimary)
 				})
@@ -1790,10 +1858,9 @@ func (a *App) viewPlayerCenterTransport(c *ui.Context, show bool) {
 			} else if ppBtn.Hovered() {
 				ppScale = 1.06
 			}
-			s := ppBtn.AnimateTo("scale", ppScale, ui.Animation{Duration: 120 * time.Millisecond, Ease: ui.EaseOut})
 			ppBtn.
 				Background(ui.RGBA(245, 245, 245, 0.96)).
-				Scale(s, s).
+				Scale(ppScale, ppScale).
 				Children(func() {
 					if playing {
 						ui.Icon(c, iconPauseSVG).FontSize(20).TextColor(ctaInk)
@@ -1827,8 +1894,8 @@ func (a *App) viewPlayerCenterTransport(c *ui.Context, show bool) {
 				fwdBorder = ui.RGBA(255, 255, 255, 0.45)
 			}
 			fwdBtn.
-				Background(fwdBtn.AnimateColor("bg", fwdTarget, ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut})).
-				Border(1, fwdBtn.AnimateColor("bd", fwdBorder, ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut})).
+				Background(fwdTarget).
+				Border(1, fwdBorder).
 				Children(func() {
 					ui.Icon(c, iconSeekFwdSVG).FontSize(26).TextColor(inkPrimary)
 				})
@@ -1862,6 +1929,7 @@ func playerPopupFrame(c *ui.Context, key string, open bool, rightOffset, width, 
 		Background(ui.RGBA(10, 10, 10, 0.96)).
 		Border(1, borderStrong).
 		Radius(cardRadius).
+		Clip().
 		Children(body)
 }
 
@@ -1884,8 +1952,8 @@ func playerGhostBtn(c *ui.Context, key, label string, active bool) bool {
 		fg = inkPrimary
 	}
 	b.
-		Background(b.AnimateColor("bg", bgTarget, ui.Animation{Duration: 120 * time.Millisecond, Ease: ui.EaseOut})).
-		Border(1, b.AnimateColor("bd", bdTarget, ui.Animation{Duration: 120 * time.Millisecond, Ease: ui.EaseOut})).
+		Background(bgTarget).
+		Border(1, bdTarget).
 		Children(func() {
 			ui.Text(c, strings.ToUpper(label)).
 				FontSize(10).
@@ -1977,8 +2045,7 @@ func (a *App) viewPlayerCenterState(c *ui.Context) {
 							FontWeight(600).
 							LetterSpacing(0.2).
 							TextColor(inkPrimary).
-							TextAlign(ui.Center).
-							TextShadow(0, 1, 10, ui.RGBA(0, 0, 0, 0.9))
+							TextAlign(ui.Center)
 
 						if a.sources != nil && a.activeQuality != "" {
 							if num, tot := a.sources.ServerNumber(a.activeQuality, a.activeCand.Key); num > 0 && tot > 0 {
@@ -2026,10 +2093,6 @@ func (a *App) viewPlayerCenterState(c *ui.Context) {
 		if hasFrame {
 			scrimAlpha = 0.36
 		}
-		now := time.Now()
-		angle := float32(math.Mod(float64(now.UnixMilli())*0.28, 360.0))
-		shimmer := float32(math.Mod(float64(now.UnixMilli())/1400.0, 1.0))
-		c.AnimationFrame()
 
 		scrim := ui.Box(c.Key("pl-buf-overlay")).
 			Absolute().Top(0).Left(0).Right(0).Bottom(0).
@@ -2054,26 +2117,30 @@ func (a *App) viewPlayerCenterState(c *ui.Context) {
 				Gap(12).
 				AlignItems(ui.Center).
 				Children(func() {
-					// Thin rotating Criterion open-circle ring
+					// Thin rotating Criterion open-circle ring (paint-only, 30 fps)
 					ui.Box(c).
 						Size(44, 44).
 						Center().
-						TransformOrigin(0.5, 0.5).
-						Transform(ui.Rotation(angle)).
-						Children(func() {
-							ui.Icon(c, criterionLoaderRingSVG).
-								FontSize(42).
-								TextColor(ringCol)
+						Draw(func(painter *ui.Painter, r ui.Rect) {
+							painter.AnimationFrameRate(30)
+							angle := float32(math.Mod(float64(painter.Now().UnixMilli())*0.28, 360.0))
+							cx, cy := r.X+r.W/2, r.Y+r.H/2
+							radius := min(r.W, r.H)/2 - 1.5
+							var path ui.Path
+							path.Circle(cx, cy, radius)
+							path.Trim(0, 0.75)
+							painter.Transform(ui.Rotation(angle), cx, cy, func() {
+								painter.StrokePath(&path, 2.2, ringCol)
+							})
 						})
 
-					// Quiet editorial status text with soft cinema shadow
+					// Quiet editorial status text
 					ui.Text(c, status).
 						FontSize(12).
 						FontWeight(600).
 						LetterSpacing(1.2).
 						TextColor(statusCol).
 						FontFeatures("tnum").
-						TextShadow(0, 1, 10, ui.RGBA(0, 0, 0, 0.92)).
 						SingleLine()
 
 					// Ultra-thin 136px x 2px Criterion amber-gold hairline bar
@@ -2085,22 +2152,22 @@ func (a *App) viewPlayerCenterState(c *ui.Context) {
 						Size(136, 2).
 						Background(ui.RGBA(255, 255, 255, 0.14)).
 						Clip().
-						Children(func() {
+						Draw(func(painter *ui.Painter, r ui.Rect) {
 							if pct > 0.5 {
-								fillW := float32(pct/100.0) * 136
+								fillW := float32(pct/100.0) * r.W
 								if fillW < 6 {
 									fillW = 6
 								}
-								ui.Box(c).Size(fillW, 2).Background(accentGold)
-							} else {
-								barW := float32(44)
-								x := -barW + shimmer*(136+barW)
-								ui.Box(c).
-									Absolute().Top(0).Left(0).
-									Size(barW, 2).
-									Background(accentGold.Alpha(0.85)).
-									Translate(x, 0)
+								painter.Fill(ui.Rect{X: r.X, Y: r.Y, W: fillW, H: r.H}, accentGold, 0)
+								return
 							}
+							painter.AnimationFrameRate(30)
+							shimmer := float32(math.Mod(float64(painter.Now().UnixMilli())/1400.0, 1.0))
+							barW := float32(44)
+							x := r.X - barW + shimmer*(r.W+barW)
+							painter.Clip(r, 0, func() {
+								painter.Fill(ui.Rect{X: x, Y: r.Y, W: barW, H: r.H}, accentGold.Alpha(0.85), 0)
+							})
 						})
 
 					// Quiet single-line telemetry tucked beneath the hairline
@@ -2127,7 +2194,6 @@ func (a *App) viewPlayerCenterState(c *ui.Context) {
 							LetterSpacing(0.6).
 							TextColor(ui.RGBA(245, 245, 245, 0.56)).
 							FontFeatures("tnum").
-							TextShadow(0, 1, 8, ui.RGBA(0, 0, 0, 0.9)).
 							SingleLine()
 					}
 
@@ -2143,13 +2209,15 @@ func (a *App) viewPlayerCenterState(c *ui.Context) {
 	}
 }
 
-func (a *App) viewPlayerTopBar(c *ui.Context) {
-	ui.Row(c).
+func (a *App) viewPlayerTopBar(c *ui.Context, show bool) {
+	ui.Row(c.Key("pl-top-bar")).
 		Absolute().Top(0).Left(0).Right(0).
 		Height(68).
 		Padding(0, 22).
 		Gap(14).
 		AlignItems(ui.Center).
+		IgnoreInput(!show).
+		AnimatePose(ui.Pose{Fade: boolToFloat(!show)}, ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseOut}).
 		LinearGradient(ui.LinearGradient{
 			Angle: 180,
 			Stops: []ui.GradientStop{
@@ -2173,8 +2241,8 @@ func (a *App) viewPlayerTopBar(c *ui.Context) {
 				bdTarget = borderStrong
 			}
 			back.
-				Background(back.AnimateColor("bg", bgTarget, ui.Animation{Duration: 120 * time.Millisecond, Ease: ui.EaseOut})).
-				Border(1, back.AnimateColor("bd", bdTarget, ui.Animation{Duration: 120 * time.Millisecond, Ease: ui.EaseOut})).
+				Background(bgTarget).
+				Border(1, bdTarget).
 				Children(func() {
 					ui.Icon(c, iconCloseSVG).FontSize(16).TextColor(inkPrimary)
 				})
@@ -2345,8 +2413,8 @@ func (a *App) viewServerPanel(c *ui.Context) {
 						bdTarget = borderHairline
 					}
 					b.
-						Background(b.AnimateColor("bg", bgTarget, ui.Animation{Duration: 110 * time.Millisecond, Ease: ui.EaseOut})).
-						Border(1, b.AnimateColor("bd", bdTarget, ui.Animation{Duration: 110 * time.Millisecond, Ease: ui.EaseOut})).
+						Background(bgTarget).
+						Border(1, bdTarget).
 						Children(func() {
 							ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 								labelCol := inkPrimary
@@ -2407,8 +2475,8 @@ func (a *App) viewQualityPanel(c *ui.Context) {
 				bdTarget = borderHairline
 			}
 			b.
-				Background(b.AnimateColor("bg", bgTarget, ui.Animation{Duration: 110 * time.Millisecond, Ease: ui.EaseOut})).
-				Border(1, b.AnimateColor("bd", bdTarget, ui.Animation{Duration: 110 * time.Millisecond, Ease: ui.EaseOut})).
+				Background(bgTarget).
+				Border(1, bdTarget).
 				Children(func() {
 					ui.Text(c, qual).FontSize(12.5).FontWeight(600).TextColor(inkPrimary)
 					if active {
@@ -2437,7 +2505,7 @@ func (a *App) viewSpeedPanel(c *ui.Context) {
 				rate := r
 				label := formatRateLabel(rate)
 				active := math.Abs(cur-rate) < 0.01
-				b := ui.ButtonBase(c.Key("spd-"+label)).
+				b := ui.ButtonBase(c.Key("spd-" + label)).
 					Height(30).
 					Justify(ui.Center).
 					AlignItems(ui.Center).
@@ -2453,8 +2521,8 @@ func (a *App) viewSpeedPanel(c *ui.Context) {
 					bdTarget = borderStrong
 				}
 				b.
-					Background(b.AnimateColor("bg", bgTarget, ui.Animation{Duration: 110 * time.Millisecond, Ease: ui.EaseOut})).
-					Border(1, b.AnimateColor("bd", bdTarget, ui.Animation{Duration: 110 * time.Millisecond, Ease: ui.EaseOut})).
+					Background(bgTarget).
+					Border(1, bdTarget).
 					Children(func() {
 						fg := inkSecondary
 						if active {
@@ -2501,7 +2569,8 @@ func episodeStillThumb(c *ui.Context, stillPath, epLabel string, pct float64, sh
 				netimage.Image(c, u, netimage.Options{
 					Placeholder: bgObsidian,
 					Fit:         ui.Cover,
-					MaxSide:     280,
+					MaxSide:     200,
+					NoFade:      true,
 				}).Fill()
 			} else {
 				ui.Box(c).Fill().Center().Background(bgObsidian).Children(func() {
@@ -2673,8 +2742,8 @@ func (a *App) viewEpisodeSidebar(c *ui.Context) {
 								bdTarget = borderStrong
 							}
 							row.
-								Background(row.AnimateColor("bg", bgTarget, ui.Animation{Duration: 110 * time.Millisecond, Ease: ui.EaseOut})).
-								Border(1, row.AnimateColor("bd", bdTarget, ui.Animation{Duration: 110 * time.Millisecond, Ease: ui.EaseOut})).
+								Background(bgTarget).
+								Border(1, bdTarget).
 								Children(func() {
 									episodeStillThumb(c, meta.StillPath, epLabel, be.Percent, true)
 									ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
@@ -2744,8 +2813,8 @@ func (a *App) viewEpisodeSidebar(c *ui.Context) {
 							bdTarget = borderStrong
 						}
 						row.
-							Background(row.AnimateColor("bg", bgTarget, ui.Animation{Duration: 110 * time.Millisecond, Ease: ui.EaseOut})).
-							Border(1, row.AnimateColor("bd", bdTarget, ui.Animation{Duration: 110 * time.Millisecond, Ease: ui.EaseOut})).
+							Background(bgTarget).
+							Border(1, bdTarget).
 							Children(func() {
 								episodeStillThumb(c, ep.StillPath, epLabel, 0, false)
 								ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
@@ -2782,8 +2851,45 @@ func (a *App) viewEpisodeSidebar(c *ui.Context) {
 		})
 }
 
+func subControlBtn(c *ui.Context, key, label string, active, grow bool) bool {
+	b := ui.ButtonBase(c.Key(key)).
+		Height(26).
+		Padding(0, 6).
+		Justify(ui.Center).
+		AlignItems(ui.Center).
+		Radius(cardRadius).
+		Cursor(ui.CursorPointer)
+	if grow {
+		b.Grow(1).MinWidth(0)
+	} else {
+		b.MinWidth(36).Shrink(0)
+	}
+	targetBg := ui.Transparent
+	targetBorder := borderHairline
+	targetFg := inkSecondary
+	if active {
+		targetBg = ctaBg
+		targetBorder = ctaBg
+		targetFg = ctaInk
+	} else if b.Hovered() {
+		targetBg = ui.RGBA(245, 245, 245, 0.08)
+		targetBorder = borderStrong
+		targetFg = inkPrimary
+	}
+	b.Background(targetBg).Border(1, targetBorder).Children(func() {
+		ui.Text(c, label).
+			FontSize(10.5).
+			FontWeight(600).
+			LetterSpacing(0.2).
+			TextColor(targetFg).
+			FontFeatures("tnum").
+			SingleLine()
+	})
+	return b.Clicked()
+}
+
 func (a *App) viewSubtitlesPanel(c *ui.Context) {
-	playerPopupFrame(c, "sub-popup", a.showSubMenu, 180, 280, 460, func() {
+	playerPopupFrame(c, "sub-popup", a.showSubMenu, 180, 320, 440, func() {
 		if playerPopupHeader(c, "sub-close", "Subtitles") {
 			a.showSubMenu = false
 		}
@@ -2802,7 +2908,7 @@ func (a *App) viewSubtitlesPanel(c *ui.Context) {
 			loadBg = bgSurfaceHover
 			loadBtn.BorderColor(inkPrimary)
 		}
-		loadBtn.Background(loadBtn.AnimateColor("bg", loadBg, ui.Animation{Duration: 110 * time.Millisecond, Ease: ui.EaseOut})).
+		loadBtn.Background(loadBg).
 			Children(func() {
 				ui.Text(c, "Load File…").FontSize(11.5).FontWeight(700).TextColor(inkPrimary).SingleLine()
 			})
@@ -2831,8 +2937,8 @@ func (a *App) viewSubtitlesPanel(c *ui.Context) {
 						offBd = borderHairline
 					}
 					offBtn.
-						Background(offBtn.AnimateColor("bg", offBg, ui.Animation{Duration: 110 * time.Millisecond, Ease: ui.EaseOut})).
-						Border(1, offBtn.AnimateColor("bd", offBd, ui.Animation{Duration: 110 * time.Millisecond, Ease: ui.EaseOut})).
+						Background(offBg).
+						Border(1, offBd).
 						Children(func() {
 							ui.Text(c, "Off").FontSize(12).FontWeight(600).TextColor(inkPrimary)
 							if a.subIdx == -1 {
@@ -2857,8 +2963,8 @@ func (a *App) viewSubtitlesPanel(c *ui.Context) {
 							custBd = borderHairline
 						}
 						custBtn.
-							Background(custBtn.AnimateColor("bg", custBg, ui.Animation{Duration: 110 * time.Millisecond, Ease: ui.EaseOut})).
-							Border(1, custBtn.AnimateColor("bd", custBd, ui.Animation{Duration: 110 * time.Millisecond, Ease: ui.EaseOut})).
+							Background(custBg).
+							Border(1, custBd).
 							Children(func() {
 								ui.Text(c, a.customSubName).FontSize(12).FontWeight(600).TextColor(inkPrimary).SingleLine().Ellipsis("…").Grow(1)
 								if a.subIdx == -2 {
@@ -2896,8 +3002,8 @@ func (a *App) viewSubtitlesPanel(c *ui.Context) {
 							bdTarget = borderHairline
 						}
 						b.
-							Background(b.AnimateColor("bg", bgTarget, ui.Animation{Duration: 110 * time.Millisecond, Ease: ui.EaseOut})).
-							Border(1, b.AnimateColor("bd", bdTarget, ui.Animation{Duration: 110 * time.Millisecond, Ease: ui.EaseOut})).
+							Background(bgTarget).
+							Border(1, bdTarget).
 							Children(func() {
 								ui.Text(c, lbl).FontSize(12).TextColor(inkPrimary).SingleLine().Ellipsis("…").Grow(1)
 								if a.subIdx == idx {
@@ -2921,22 +3027,22 @@ func (a *App) viewSubtitlesPanel(c *ui.Context) {
 			BorderColor(borderHairline).
 			Children(func() {
 				// Sync offset row
-				ui.Row(c).FillWidth().Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "Sync").FontSize(10.5).FontWeight(700).TextColor(inkMuted)
-					ui.Row(c).Gap(3).AlignItems(ui.Center).Children(func() {
-						if compactGhostBtn(c, "sub-sync-m5", "−0.5s", false) {
+				ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, "Sync").Width(36).Shrink(0).FontSize(10.5).FontWeight(700).TextColor(inkMuted)
+					ui.Row(c).Grow(1).MinWidth(0).Gap(4).AlignItems(ui.Center).Children(func() {
+						if subControlBtn(c, "sub-sync-m5", "−0.5s", false, true) {
 							a.subOffset -= 500 * time.Millisecond
 						}
-						if compactGhostBtn(c, "sub-sync-m1", "−0.1s", false) {
+						if subControlBtn(c, "sub-sync-m1", "−0.1s", false, true) {
 							a.subOffset -= 100 * time.Millisecond
 						}
-						if compactGhostBtn(c, "sub-sync-reset", formatSubOffset(a.subOffset), a.subOffset != 0) {
+						if subControlBtn(c, "sub-sync-reset", formatSubOffset(a.subOffset), a.subOffset != 0, true) {
 							a.subOffset = 0
 						}
-						if compactGhostBtn(c, "sub-sync-p1", "+0.1s", false) {
+						if subControlBtn(c, "sub-sync-p1", "+0.1s", false, true) {
 							a.subOffset += 100 * time.Millisecond
 						}
-						if compactGhostBtn(c, "sub-sync-p5", "+0.5s", false) {
+						if subControlBtn(c, "sub-sync-p5", "+0.5s", false, true) {
 							a.subOffset += 500 * time.Millisecond
 						}
 					})
@@ -2947,9 +3053,9 @@ func (a *App) viewSubtitlesPanel(c *ui.Context) {
 				if curSize <= 0 {
 					curSize = 20
 				}
-				ui.Row(c).FillWidth().Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "Size").FontSize(10.5).FontWeight(700).TextColor(inkMuted)
-					ui.Row(c).Gap(4).Children(func() {
+				ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, "Size").Width(36).Shrink(0).FontSize(10.5).FontWeight(700).TextColor(inkMuted)
+					ui.Row(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
 						sizes := []struct {
 							label string
 							val   float32
@@ -2960,7 +3066,7 @@ func (a *App) viewSubtitlesPanel(c *ui.Context) {
 							{"XL", 32},
 						}
 						for _, s := range sizes {
-							if compactGhostBtn(c, "sub-size-"+s.label, s.label, curSize == s.val) {
+							if subControlBtn(c, "sub-size-"+s.label, s.label, curSize == s.val, true) {
 								a.subFontSize = s.val
 							}
 						}
@@ -2972,9 +3078,9 @@ func (a *App) viewSubtitlesPanel(c *ui.Context) {
 				if curBot <= 0 {
 					curBot = 108
 				}
-				ui.Row(c).FillWidth().Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "Pos").FontSize(10.5).FontWeight(700).TextColor(inkMuted)
-					ui.Row(c).Gap(4).Children(func() {
+				ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, "Pos").Width(36).Shrink(0).FontSize(10.5).FontWeight(700).TextColor(inkMuted)
+					ui.Row(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
 						positions := []struct {
 							label string
 							val   float32
@@ -2984,7 +3090,7 @@ func (a *App) viewSubtitlesPanel(c *ui.Context) {
 							{"High", 154},
 						}
 						for _, pos := range positions {
-							if compactGhostBtn(c, "sub-pos-"+pos.label, pos.label, curBot == pos.val) {
+							if subControlBtn(c, "sub-pos-"+pos.label, pos.label, curBot == pos.val, true) {
 								a.subBottom = pos.val
 							}
 						}
@@ -2994,7 +3100,7 @@ func (a *App) viewSubtitlesPanel(c *ui.Context) {
 	})
 }
 
-func (a *App) viewPlayerBottomBar(c *ui.Context) {
+func (a *App) viewPlayerBottomBar(c *ui.Context, show bool) {
 	p := a.player
 	curPos := a.remuxOffset + p.Position()
 	dur := p.Duration()
@@ -3011,10 +3117,12 @@ func (a *App) viewPlayerBottomBar(c *ui.Context) {
 		bufPct = streamProgressPercent(st)
 	}
 
-	ui.Column(c).
+	ui.Column(c.Key("pl-bottom-bar")).
 		Absolute().Bottom(0).Left(0).Right(0).
 		Padding(20, 22, 14, 22).
 		Gap(8).
+		IgnoreInput(!show).
+		AnimatePose(ui.Pose{Fade: boolToFloat(!show)}, ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseOut}).
 		LinearGradient(ui.LinearGradient{
 			Angle: 180,
 			Stops: []ui.GradientStop{
@@ -3098,7 +3206,7 @@ func (a *App) viewPlayerBottomBar(c *ui.Context) {
 				} else if pp.Hovered() {
 					ppBg = ui.RGBA(255, 255, 255, 0.12)
 				}
-				pp.Background(pp.AnimateColor("bg", ppBg, ui.Animation{Duration: 120 * time.Millisecond, Ease: ui.EaseOut})).
+				pp.Background(ppBg).
 					Children(func() {
 						if p.Playing() {
 							ui.Icon(c, iconPauseSVG).FontSize(15).TextColor(inkPrimary)
@@ -3136,7 +3244,7 @@ func (a *App) viewPlayerBottomBar(c *ui.Context) {
 				if muteBtn.Hovered() {
 					muteBg = ui.RGBA(255, 255, 255, 0.12)
 				}
-				muteBtn.Background(muteBtn.AnimateColor("bg", muteBg, ui.Animation{Duration: 120 * time.Millisecond, Ease: ui.EaseOut})).
+				muteBtn.Background(muteBg).
 					Children(func() {
 						if p.Muted() {
 							ui.Icon(c, iconMuteSVG).FontSize(14).TextColor(accentRed)
@@ -3250,7 +3358,7 @@ func (a *App) viewPlayerBottomBar(c *ui.Context) {
 				if fsBtn.Hovered() {
 					fsBg = ui.RGBA(255, 255, 255, 0.12)
 				}
-				fsBtn.Background(fsBtn.AnimateColor("bg", fsBg, ui.Animation{Duration: 120 * time.Millisecond, Ease: ui.EaseOut})).
+				fsBtn.Background(fsBg).
 					Children(func() {
 						ui.Icon(c, iconFullSVG).FontSize(14).TextColor(inkPrimary)
 					})
