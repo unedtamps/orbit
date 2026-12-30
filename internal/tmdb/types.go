@@ -32,7 +32,7 @@ type SearchResult struct {
 	FirstAirDate       string         `json:"first_air_date"`
 	VoteAverage        float64        `json:"vote_average"`
 	VoteCount          int            `json:"vote_count"`
-	GenreIDs           []int          `json:"genre_ids"`
+	GenreIDs           []int          `json:"genre_ids,omitempty"`
 	Popularity         float64        `json:"popularity"`
 	OriginalLanguage   string         `json:"original_language"`
 	Adult              bool           `json:"adult"`
@@ -128,30 +128,33 @@ func (r Review) RatingDisplay() string {
 }
 
 type MovieDetails struct {
-	Adult               bool            `json:"adult"`
-	BackdropPath        string          `json:"backdrop_path"`
-	Budget              int64           `json:"budget"`
-	Genres              []Genre         `json:"genres"`
-	Homepage            string          `json:"homepage"`
-	ID                  int             `json:"id"`
-	IMDbID              string          `json:"imdb_id"`
-	OriginalLanguage    string          `json:"original_language"`
-	OriginalTitle       string          `json:"original_title"`
-	Overview            string          `json:"overview"`
-	Popularity          float64         `json:"popularity"`
-	PosterPath          string          `json:"poster_path"`
-	ProductionCompanies []Company       `json:"production_companies"`
-	ReleaseDate         string          `json:"release_date"`
-	Revenue             int64           `json:"revenue"`
-	Runtime             int             `json:"runtime"`
-	Status              string          `json:"status"`
-	Tagline             string          `json:"tagline"`
-	Title               string          `json:"title"`
-	VoteAverage         float64         `json:"vote_average"`
-	VoteCount           int             `json:"vote_count"`
-	Credits             *Credits        `json:"credits,omitempty"`
-	Reviews             *ReviewResponse `json:"reviews,omitempty"`
-	Videos              *VideoResponse  `json:"videos,omitempty"`
+	Adult               bool                 `json:"adult"`
+	BackdropPath        string               `json:"backdrop_path"`
+	Budget              int64                `json:"budget"`
+	Genres              []Genre              `json:"genres"`
+	Homepage            string               `json:"homepage"`
+	ID                  int                  `json:"id"`
+	IMDbID              string               `json:"imdb_id"`
+	OriginalLanguage    string               `json:"original_language"`
+	OriginalTitle       string               `json:"original_title"`
+	Overview            string               `json:"overview"`
+	Popularity          float64              `json:"popularity"`
+	PosterPath          string               `json:"poster_path"`
+	ProductionCompanies []Company            `json:"production_companies"`
+	ReleaseDate         string               `json:"release_date"`
+	Revenue             int64                `json:"revenue"`
+	Runtime             int                  `json:"runtime"`
+	Status              string               `json:"status"`
+	Tagline             string               `json:"tagline"`
+	Title               string               `json:"title"`
+	VoteAverage         float64              `json:"vote_average"`
+	VoteCount           int                  `json:"vote_count"`
+	Credits             *Credits             `json:"credits,omitempty"`
+	Reviews             *ReviewResponse      `json:"reviews,omitempty"`
+	Videos              *VideoResponse       `json:"videos,omitempty"`
+	Recommendations     *MultiSearchResponse `json:"recommendations,omitempty"`
+	Similar             *MultiSearchResponse `json:"similar,omitempty"`
+	Related             []SearchResult       `json:"related,omitempty"`
 }
 
 func (m MovieDetails) TrailerKey() string {
@@ -225,6 +228,130 @@ func (m MovieDetails) BackdropURL(size string) string {
 		size = "w1280"
 	}
 	return ImageBaseURL + "/" + size + m.BackdropPath
+}
+
+const defaultRelatedLimit = 18
+
+// BuildRelatedMovies merges TMDB recommendations and similar movies, filters
+// unusable candidates, deduplicates by ID, ranks by shared genres, source
+// preference, and quality, and returns up to limit results.
+func BuildRelatedMovies(movie *MovieDetails, limit int) []SearchResult {
+	if limit <= 0 {
+		limit = defaultRelatedLimit
+	}
+	if movie == nil {
+		return nil
+	}
+
+	genreSet := make(map[int]struct{}, len(movie.Genres))
+	for _, g := range movie.Genres {
+		if g.ID > 0 {
+			genreSet[g.ID] = struct{}{}
+		}
+	}
+
+	type relatedCandidate struct {
+		result               SearchResult
+		sourceRecommendation bool
+		sharedGenres         int
+	}
+
+	var candidates []relatedCandidate
+	indexByID := make(map[int]int)
+
+	add := func(results []SearchResult, fromRecommendations bool) {
+		for _, r := range results {
+			if r.ID <= 0 || r.ID == movie.ID || r.Adult {
+				continue
+			}
+			if r.DisplayTitle() == "" || r.PosterPath == "" {
+				continue
+			}
+			if idx, exists := indexByID[r.ID]; exists {
+				// Recommendations are processed first, so the kept record is
+				// the recommendation entry. A duplicate in similar is only
+				// marked as also appearing there when it has not been seen.
+				if fromRecommendations && !candidates[idx].sourceRecommendation {
+					candidates[idx].result = r
+					candidates[idx].sourceRecommendation = true
+				}
+				continue
+			}
+			shared := 0
+			for _, gid := range r.GenreIDs {
+				if _, ok := genreSet[gid]; ok {
+					shared++
+				}
+			}
+			r.MediaType = "movie"
+			candidates = append(candidates, relatedCandidate{
+				result:               r,
+				sourceRecommendation: fromRecommendations,
+				sharedGenres:         shared,
+			})
+			indexByID[r.ID] = len(candidates) - 1
+		}
+	}
+
+	if movie.Recommendations != nil {
+		add(movie.Recommendations.Results, true)
+	}
+	if movie.Similar != nil {
+		add(movie.Similar.Results, false)
+	}
+	if len(candidates) == 0 {
+		return nil
+	}
+
+	hasGenres := len(genreSet) > 0
+	sort.SliceStable(candidates, func(i, j int) bool {
+		a, b := candidates[i], candidates[j]
+
+		aHas := hasGenres && a.sharedGenres > 0
+		bHas := hasGenres && b.sharedGenres > 0
+		if aHas != bHas {
+			return aHas
+		}
+
+		aShared := a.sharedGenres
+		if aShared > 3 {
+			aShared = 3
+		}
+		bShared := b.sharedGenres
+		if bShared > 3 {
+			bShared = 3
+		}
+		if aShared != bShared {
+			return aShared > bShared
+		}
+
+		if a.sourceRecommendation != b.sourceRecommendation {
+			return a.sourceRecommendation
+		}
+
+		aQuality := relatedQualityScore(a.result)
+		bQuality := relatedQualityScore(b.result)
+		if aQuality != bQuality {
+			return aQuality > bQuality
+		}
+		return a.result.Popularity > b.result.Popularity
+	})
+
+	if len(candidates) > limit {
+		candidates = candidates[:limit]
+	}
+	out := make([]SearchResult, len(candidates))
+	for i, c := range candidates {
+		out[i] = c.result
+	}
+	return out
+}
+
+func relatedQualityScore(r SearchResult) float64 {
+	if r.VoteCount >= 20 {
+		return r.VoteAverage
+	}
+	return r.VoteAverage * 0.5
 }
 
 type TVDetails struct {
