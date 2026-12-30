@@ -1,0 +1,728 @@
+import { ScrollView } from "std-widgets.slint";
+import {
+    Theme,
+    HeroItem,
+    MediaCardItem,
+    ShelfSection,
+    DirectorItem
+} from "theme.slint";
+import {
+    MediaCard,
+    DirectorCard,
+    Spinner,
+    GoldButton,
+    EditorialButton,
+    SeeAllLink,
+    IconChevronLeft,
+    IconChevronRight
+} from "components.slint";
+
+component HeroDot inherits Rectangle {
+    in property <bool> active: false;
+    in property <bool> multi: false;
+    in property <float> progress: 0;
+    callback clicked();
+    callback hover-changed(hovered: bool);
+
+    width: root.active && root.multi ? 34px : 18px;
+    height: 24px;
+    background: transparent;
+
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        y: touch.has-hover ? 7px : 9px;
+        width: root.active && root.multi ? 28px : (touch.has-hover ? 10px : 6px);
+        height: 6px;
+        border-radius: 3px;
+        clip: true;
+        background: root.active
+            ? (root.multi
+                ? (touch.has-hover ? #f5f5f57a : #f5f5f54d)
+                : Theme.ink-primary)
+            : (touch.has-hover ? #f5f5f5d6 : #f5f5f55c);
+        animate y, width, background { duration: 180ms; easing: ease-out; }
+
+        if root.active && root.multi && root.progress > 0 : Rectangle {
+            x: 0;
+            y: 0;
+            height: parent.height;
+            width: parent.width * min(1, max(0, root.progress));
+            border-radius: 3px;
+            background: #f5f5f5;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => root.clicked();
+        changed has-hover => {
+            root.hover-changed(self.has-hover);
+        }
+    }
+}
+
+component ScrollCue inherits Rectangle {
+    in property <bool> shown: true;
+
+    private property <color> cue-color: root.shown ? #f5f5f5a6 : #f5f5f500;
+    animate cue-color { duration: 260ms; easing: ease-out; }
+
+    width: cue-label.width + 20px;
+    height: 24px;
+    background: transparent;
+
+    cue-label := Text {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        text: "SCROLL";
+        font-size: 12px;
+        font-weight: 500;
+        letter-spacing: 1.2px;
+        color: root.cue-color;
+    }
+    Path {
+        x: cue-label.width + 6px;
+        y: (parent.height - self.height) / 2;
+        width: 14px;
+        height: 14px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        fit: contain;
+        commands: "M6 9L12 15L18 9";
+        stroke: root.cue-color;
+        stroke-width: 2px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        fill: transparent;
+    }
+}
+
+component HeroArrow inherits Rectangle {
+    in property <bool> is-next: false;
+    in property <bool> shown: false;
+    out property <bool> hovered: touch.has-hover;
+    out property <length> edge-inset: root.shown ? 18px : 10px;
+    callback clicked();
+
+    private property <color> icon-tint: root.shown
+        ? (touch.has-hover ? #f5f5f5 : #f5f5f5d6)
+        : #f5f5f500;
+    animate icon-tint { duration: 220ms; easing: ease-out; }
+    animate edge-inset { duration: 220ms; easing: ease-out; }
+
+    width: 40px;
+    height: 52px;
+    border-radius: 3px;
+    border-width: 1px;
+    background: root.shown
+        ? (touch.pressed ? #0a0a0ac2 : (touch.has-hover ? #0a0a0a94 : #0a0a0a4d))
+        : #0a0a0a00;
+    border-color: root.shown
+        ? (touch.has-hover ? #f5f5f566 : #f5f5f528)
+        : #f5f5f500;
+    animate background, border-color { duration: 220ms; easing: ease-out; }
+
+    if !root.is-next : IconChevronLeft {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        icon-size: 20px;
+        tint: root.icon-tint;
+    }
+    if root.is-next : IconChevronRight {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        icon-size: 20px;
+        tint: root.icon-tint;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => root.clicked();
+    }
+}
+
+export component HomeView inherits Rectangle {
+    in property <bool> loading: false;
+    in property <string> error: "";
+    in property <bool> overlay-open: false;
+    in property <[HeroItem]> hero-items: [];
+    in property <int> hero-index: 0;
+    in property <[MediaCardItem]> continue-watching: [];
+    in property <[ShelfSection]> shelves: [];
+    in property <[DirectorItem]> directors: [];
+
+    callback retry-clicked();
+    callback settings-clicked();
+    callback hero-slide-clicked(index: int);
+    callback hero-play-clicked(id: int);
+    callback hero-details-clicked(id: int);
+    callback continue-watching-clicked(index: int);
+    callback continue-watching-see-all-clicked();
+    callback media-clicked(id: int, media-type: string);
+    callback shelf-see-all-clicked(slug: string);
+    callback director-clicked(id: int);
+    callback directors-see-all-clicked();
+    callback scroll-changed(scroll-y: float, viewport-h: float);
+
+    background: Theme.bg-obsidian;
+
+    private property <length> hero-h: max(540px, root.height);
+    private property <int> safe-hero-index: min(max(root.hero-index, 0), max(0, root.hero-items.length - 1));
+    private property <int> prev-hero-index: 0;
+    private property <int> last-hero-index: 0;
+    private property <bool> hero-crossfading: false;
+    private property <bool> hero-enter: false;
+    private property <bool> hero-kick: false;
+    private property <length> last-reported-scroll-y: -9999px;
+    private property <bool> hero-in-view: true;
+    private property <bool> active-hero-ready: root.hero-items.length > 0 && root.hero-items[root.safe-hero-index].image.width > 0;
+    private property <bool> prev-hero-ready: root.hero-crossfading
+        && root.prev-hero-index >= 0
+        && root.prev-hero-index < root.hero-items.length
+        && root.prev-hero-index != root.safe-hero-index
+        && root.hero-items[root.prev-hero-index].image.width > 0;
+    private property <float> hero-progress: 0;
+    private property <bool> hero-bg-hovered: false;
+    private property <bool> hero-play-hovered: false;
+    private property <bool> hero-details-hovered: false;
+    private property <bool> hero-prev-hovered: false;
+    private property <bool> hero-next-hovered: false;
+    private property <int> hovered-hero-dot: -1;
+    private property <bool> hero-hovered: root.hero-bg-hovered
+        || root.hero-play-hovered
+        || root.hero-details-hovered
+        || root.hovered-hero-dot >= 0
+        || root.hero-prev-hovered
+        || root.hero-next-hovered;
+
+    changed hero-index => {
+        if root.safe-hero-index != root.last-hero-index {
+            root.prev-hero-index = root.last-hero-index;
+            root.last-hero-index = root.safe-hero-index;
+            root.hero-crossfading = true;
+            root.hero-enter = false;
+            root.hero-kick = true;
+        }
+        root.hero-progress = 0;
+        root.hero-play-hovered = false;
+        root.hero-details-hovered = false;
+    }
+
+    // One-shot 16ms launch timer to kick the declarative 360ms opacity crossfade.
+    Timer {
+        interval: 16ms;
+        running: root.hero-kick;
+        triggered => {
+            root.hero-kick = false;
+            root.hero-enter = true;
+        }
+    }
+
+    // One-shot timer to unmount the outgoing slide once the crossfade finishes.
+    Timer {
+        interval: 360ms;
+        running: root.hero-crossfading && root.hero-enter;
+        triggered => {
+            root.hero-crossfading = false;
+        }
+    }
+
+    // 9s hero auto-advance at 2 Hz (18 steps), gated so idle/off-screen/overlaid hero does zero continuous redraw.
+    Timer {
+        interval: 500ms;
+        running: root.hero-items.length > 1
+            && !root.hero-hovered
+            && !root.overlay-open
+            && root.hero-in-view;
+        triggered => {
+            if root.hero-progress + 0.5 / 9.0 >= 1.0 {
+                root.hero-slide-clicked(mod(root.hero-index + 1, root.hero-items.length));
+            } else {
+                root.hero-progress = root.hero-progress + 0.5 / 9.0;
+            }
+        }
+    }
+
+    if root.loading && root.hero-items.length == 0 : Rectangle {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        background: Theme.bg-obsidian;
+
+        Spinner {
+            x: (parent.width - 28px) / 2;
+            y: (parent.height - 28px) / 2;
+            size: 28px;
+        }
+    }
+
+    if !root.loading && root.error != "" && root.hero-items.length == 0 : Rectangle {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        background: Theme.bg-obsidian;
+
+        VerticalLayout {
+            width: 100%;
+            height: 100%;
+            alignment: center;
+            padding: 36px;
+            spacing: 14px;
+
+            Text {
+                text: "Unable to connect";
+                font-size: 18px;
+                font-weight: 600;
+                color: Theme.ink-primary;
+                horizontal-alignment: center;
+            }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 10px;
+
+                EditorialButton {
+                    text: "RETRY";
+                    primary: true;
+                    clicked => root.retry-clicked();
+                }
+                EditorialButton {
+                    text: "SETTINGS";
+                    clicked => root.settings-clicked();
+                }
+            }
+        }
+    }
+
+    if !(root.loading && root.hero-items.length == 0) && !(!root.loading && root.error != "" && root.hero-items.length == 0) : page-scroll := ScrollView {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        vertical-scrollbar-policy: always-off;
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.width;
+        scrolled => {
+            root.hero-in-view = self.content-y > -(root.hero-h * 0.85);
+            if (abs(self.content-y - root.last-reported-scroll-y) >= 120px || self.content-y == 0px) {
+                root.last-reported-scroll-y = self.content-y;
+                root.scroll-changed(-self.content-y / 1px, root.height / 1px);
+            }
+        }
+
+        VerticalLayout {
+            width: 100%;
+
+            // ── Full-bleed Criterion Hero ────────────────────────────────
+            Rectangle {
+                width: 100%;
+                height: root.hero-h;
+                clip: true;
+
+                if root.hero-items.length > 0 : Rectangle {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    background: Theme.bg-true-black;
+
+                    // Outgoing slide held underneath during the declarative crossfade
+                    if root.prev-hero-ready : Image {
+                        x: 0;
+                        y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        source: root.hero-items[root.prev-hero-index].image;
+                        image-fit: cover;
+                    }
+
+                    // Incoming slide with declarative ease-out opacity crossfade
+                    if root.hero-crossfading && root.active-hero-ready : Image {
+                        x: 0;
+                        y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        source: root.hero-items[root.safe-hero-index].image;
+                        image-fit: cover;
+                        opacity: root.hero-enter ? 1.0 : 0.0;
+                        animate opacity { duration: 360ms; easing: ease-out; }
+                    }
+
+                    // Steady-state hero backdrop
+                    if !root.hero-crossfading && root.active-hero-ready : Image {
+                        x: 0;
+                        y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        source: root.hero-items[root.safe-hero-index].image;
+                        image-fit: cover;
+                        opacity: 1.0;
+                    }
+
+                    // Smooth initial reveal once the first hero image decodes (solid quad, zero FBO)
+                    Rectangle {
+                        x: 0;
+                        y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        background: Theme.bg-true-black;
+                        opacity: (root.active-hero-ready || root.prev-hero-ready) ? 0.0 : 1.0;
+                        animate opacity { duration: 480ms; easing: ease-out; }
+                    }
+
+                    // Gentle left reading gradient
+                    Rectangle {
+                        x: 0;
+                        y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        background: @linear-gradient(90deg, #0a0a0ad9 0%, #0a0a0a8c 26%, #0a0a0a2e 48%, #0a0a0a00 66%);
+                    }
+                    // Silky bottom fade into obsidian
+                    Rectangle {
+                        x: 0;
+                        y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        background: @linear-gradient(180deg, #0a0a0a38 0%, #0a0a0a00 14%, #0a0a0a00 54%, #0a0a0a70 76%, #0a0a0ac4 90%, #0a0a0a 100%);
+                    }
+
+                    // Hover sensor behind CTAs, edge arrows, and carousel dots so clicks remain unobstructed
+                    hero-hover := TouchArea {
+                        x: 0;
+                        y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        changed has-hover => {
+                            root.hero-bg-hovered = self.has-hover;
+                        }
+                    }
+
+                    // Minimal editorial copy
+                    VerticalLayout {
+                        x: Theme.edge-gutter;
+                        y: 0;
+                        width: min(580px, parent.width - 72px);
+                        height: parent.height;
+                        alignment: end;
+                        padding-bottom: 92px;
+                        spacing: 10px;
+
+                        Text {
+                            width: 100%;
+                            text: root.hero-items[root.safe-hero-index].title;
+                            font-size: 46px;
+                            font-weight: 700;
+                            letter-spacing: -0.9px;
+                            line-height-factor: 0.98;
+                            color: Theme.ink-primary;
+                            wrap: word-wrap;
+                            overflow: elide;
+                            max-lines: 2;
+                        }
+
+                        if root.hero-items[root.safe-hero-index].year != "" || root.hero-items[root.safe-hero-index].rating != "" : HorizontalLayout {
+                            spacing: 8px;
+                            height: 20px;
+                            alignment: start;
+
+                            if root.hero-items[root.safe-hero-index].year != "" : Text {
+                                text: root.hero-items[root.safe-hero-index].year;
+                                font-size: 13px;
+                                color: #f5f5f5c7;
+                                vertical-alignment: center;
+                            }
+                            if root.hero-items[root.safe-hero-index].year != "" && root.hero-items[root.safe-hero-index].rating != "" : Text {
+                                text: "·";
+                                font-size: 13px;
+                                color: #f5f5f5c7;
+                                vertical-alignment: center;
+                            }
+                            if root.hero-items[root.safe-hero-index].rating != "" : Text {
+                                text: "★ " + root.hero-items[root.safe-hero-index].rating;
+                                font-size: 13px;
+                                color: #f5f5f5c7;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        if root.hero-items[root.safe-hero-index].overview != "" : Text {
+                            width: 100%;
+                            text: root.hero-items[root.safe-hero-index].overview;
+                            font-size: 14px;
+                            line-height-factor: 1.38;
+                            color: #f5f5f5c7;
+                            wrap: word-wrap;
+                            overflow: elide;
+                            max-lines: 2;
+                        }
+
+                        HorizontalLayout {
+                            spacing: 10px;
+                            padding-top: 8px;
+                            height: 46px;
+                            alignment: start;
+
+                            if root.hero-items[root.safe-hero-index].media-type == "tv" : GoldButton {
+                                text: "EPISODES";
+                                clicked => root.hero-play-clicked(root.hero-items[root.safe-hero-index].id);
+                                changed hovered => {
+                                    root.hero-play-hovered = self.hovered;
+                                }
+                            }
+                            if root.hero-items[root.safe-hero-index].media-type != "tv" : GoldButton {
+                                text: "PLAY";
+                                clicked => root.hero-play-clicked(root.hero-items[root.safe-hero-index].id);
+                                changed hovered => {
+                                    root.hero-play-hovered = self.hovered;
+                                }
+                            }
+                            if root.hero-items[root.safe-hero-index].media-type != "tv" : EditorialButton {
+                                text: "DETAILS";
+                                clicked => root.hero-details-clicked(root.hero-items[root.safe-hero-index].id);
+                                changed hovered => {
+                                    root.hero-details-hovered = self.hovered;
+                                }
+                            }
+                        }
+                    }
+
+                    // Edge carousel arrows (fade in on hero hover, clear of bottom-left copy)
+                    if root.hero-items.length > 1 : HeroArrow {
+                        x: self.edge-inset;
+                        y: (parent.height - self.height) / 2 - 20px;
+                        is-next: false;
+                        shown: root.hero-hovered;
+                        clicked => {
+                            root.hero-slide-clicked(mod(root.safe-hero-index + root.hero-items.length - 1, root.hero-items.length));
+                        }
+                        changed hovered => {
+                            root.hero-prev-hovered = self.hovered;
+                        }
+                    }
+                    if root.hero-items.length > 1 : HeroArrow {
+                        x: parent.width - self.width - self.edge-inset;
+                        y: (parent.height - self.height) / 2 - 20px;
+                        is-next: true;
+                        shown: root.hero-hovered;
+                        clicked => {
+                            root.hero-slide-clicked(mod(root.safe-hero-index + 1, root.hero-items.length));
+                        }
+                        changed hovered => {
+                            root.hero-next-hovered = self.hovered;
+                        }
+                    }
+
+                    // Centered minimal dot carousel
+                    HorizontalLayout {
+                        x: 0;
+                        y: parent.height - 40px;
+                        width: parent.width;
+                        height: 24px;
+                        alignment: center;
+                        spacing: 2px;
+
+                        for item[idx] in root.hero-items : HeroDot {
+                            active: idx == root.safe-hero-index;
+                            multi: root.hero-items.length > 1;
+                            progress: idx == root.safe-hero-index ? root.hero-progress : 0;
+                            clicked => {
+                                if idx == root.safe-hero-index {
+                                    root.hero-progress = 0;
+                                } else {
+                                    root.hero-slide-clicked(idx);
+                                }
+                            }
+                            hover-changed(hovered) => {
+                                if hovered {
+                                    root.hovered-hero-dot = idx;
+                                } else if root.hovered-hero-dot == idx {
+                                    root.hovered-hero-dot = -1;
+                                }
+                            }
+                        }
+                    }
+
+                    // Subtle bottom-right scroll cue aligned with hero dots; fades out on scroll
+                    ScrollCue {
+                        x: parent.width - Theme.edge-gutter - self.width;
+                        y: parent.height - 40px;
+                        shown: page-scroll.content-y >= -20px;
+                    }
+
+                    // Scroll-linked obsidian dissolve veil
+                    Rectangle {
+                        x: 0;
+                        y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        background: Theme.bg-obsidian;
+                        opacity: min(0.94, min(1, max(0, (-page-scroll.content-y / 1px) / ((root.hero-h / 1px) * 0.78))) * 0.94);
+                    }
+                }
+            }
+
+            // ── Continue Watching ────────────────────────────────────────
+            if root.continue-watching.length > 0 : VerticalLayout {
+                width: 100%;
+                padding-top: 16px;
+                padding-left: Theme.edge-gutter;
+                padding-right: Theme.edge-gutter;
+                padding-bottom: 12px;
+                spacing: 12px;
+
+                HorizontalLayout {
+                    width: 100%;
+                    alignment: space-between;
+                    cross-axis-alignment: end;
+                    padding-bottom: 8px;
+
+                    Text {
+                        text: "Continue Watching";
+                        font-size: 20px;
+                        font-weight: 600;
+                        letter-spacing: 0.2px;
+                        color: Theme.ink-primary;
+                    }
+                    SeeAllLink {
+                        text: "SEE ALL";
+                        clicked => root.continue-watching-see-all-clicked();
+                    }
+                }
+
+                Flickable {
+                    width: 100%;
+                    height: 292px;
+                    content-width: 72px + root.continue-watching.length * (154px + 16px);
+                    content-height: self.height;
+                    interactive: true;
+                    horizontal-stretch: 0;
+
+                    HorizontalLayout {
+                        x: Theme.edge-gutter;
+                        y: 0;
+                        width: root.continue-watching.length * (154px + 16px);
+                        height: parent.height;
+                        spacing: 16px;
+                        padding-bottom: 10px;
+
+                        for item[idx] in root.continue-watching : MediaCard {
+                            card-width: 154px;
+                            show-progress: true;
+                            show-play-hover: true;
+                            item: item;
+                            clicked => root.continue-watching-clicked(idx);
+                        }
+                    }
+                }
+            }
+
+            // ── Curated Shelves ──────────────────────────────────────────
+            for shelf[idx] in root.shelves : VerticalLayout {
+                width: 100%;
+                padding-top: idx == 0 ? 16px : 28px;
+                padding-left: Theme.edge-gutter;
+                padding-right: Theme.edge-gutter;
+                padding-bottom: 12px;
+                spacing: 12px;
+
+                HorizontalLayout {
+                    width: 100%;
+                    alignment: space-between;
+                    cross-axis-alignment: end;
+                    padding-bottom: 8px;
+
+                    Text {
+                        text: shelf.title;
+                        font-size: 20px;
+                        font-weight: 600;
+                        letter-spacing: 0.2px;
+                        color: Theme.ink-primary;
+                    }
+                    SeeAllLink {
+                        text: "SEE ALL";
+                        clicked => root.shelf-see-all-clicked(shelf.slug);
+                    }
+                }
+
+                Flickable {
+                    width: 100%;
+                    height: shelf.landscape ? 224px : 296px;
+                    content-width: 72px + shelf.items.length * ((shelf.landscape ? 280px : 156px) + 16px);
+                    content-height: self.height;
+                    interactive: true;
+                    horizontal-stretch: 0;
+
+                    HorizontalLayout {
+                        x: Theme.edge-gutter;
+                        y: 0;
+                        width: shelf.items.length * ((shelf.landscape ? 280px : 156px) + 16px);
+                        height: parent.height;
+                        spacing: 16px;
+                        padding-bottom: 10px;
+
+                        for item in shelf.items : MediaCard {
+                            landscape: shelf.landscape;
+                            card-width: shelf.landscape ? 280px : 156px;
+                            item: item;
+                            clicked => root.media-clicked(item.id, item.media-type);
+                        }
+                    }
+                }
+            }
+
+            // ── Directors ────────────────────────────────────────────────
+            if root.directors.length > 0 : VerticalLayout {
+                width: 100%;
+                padding-top: 28px;
+                padding-left: Theme.edge-gutter;
+                padding-right: Theme.edge-gutter;
+                padding-bottom: 48px;
+                spacing: 14px;
+
+                HorizontalLayout {
+                    width: 100%;
+                    alignment: space-between;
+                    cross-axis-alignment: end;
+                    padding-bottom: 8px;
+
+                    Text {
+                        text: "Directors";
+                        font-size: 20px;
+                        font-weight: 600;
+                        letter-spacing: 0.2px;
+                        color: Theme.ink-primary;
+                    }
+                    SeeAllLink {
+                        text: "SEE ALL";
+                        clicked => root.directors-see-all-clicked();
+                    }
+                }
+
+                Flickable {
+                    width: 100%;
+                    height: 246px;
+                    content-width: 72px + root.directors.length * (150px + 18px);
+                    content-height: self.height;
+                    interactive: true;
+                    horizontal-stretch: 0;
+
+                    HorizontalLayout {
+                        x: Theme.edge-gutter;
+                        y: 0;
+                        width: root.directors.length * (150px + 18px);
+                        height: parent.height;
+                        spacing: 18px;
+                        padding-bottom: 8px;
+
+                        for d in root.directors : DirectorCard {
+                            card-width: 150px;
+                            item: d;
+                            clicked => root.director-clicked(d.id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

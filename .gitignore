@@ -6,3 +6,4 @@ downloads
 todo.txt
 .mygo/
 .spannercg/
+/desktop-rs/target/

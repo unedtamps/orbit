@@ -1,0 +1,226 @@
+// Orbit Desktop — Criterion Collection inspired monochrome cinema palette.
+// Pure obsidian surfaces, warm amber-gold spotlight accents, zero purple.
+
+export global Theme {
+    // Surfaces
+    out property <color> bg-true-black: #000000;
+    out property <color> bg-obsidian: #0a0a0a;
+    out property <color> bg-surface: #141414;
+    out property <color> bg-surface-hover: #1c1c1c;
+    out property <color> bg-raised: #222222;
+    out property <color> border-hairline: #262626;
+    out property <color> border-nav: #1b1b1b;
+    out property <color> border-strong: #3e3e3e;
+
+    // Ink
+    out property <color> ink-primary: #f5f5f5;
+    out property <color> ink-secondary: #b0b0b0;
+    out property <color> ink-muted: #969696;
+
+    // Primary white CTA
+    out property <color> cta-bg: #ffffff;
+    out property <color> cta-hover: #eae6de;
+    out property <color> cta-press: #d4d0c8;
+    out property <color> cta-ink: #0a0a0a;
+
+    // Editorial accents
+    out property <color> accent-gold: #d8a328;
+    out property <color> accent-gold-hover: #e4b23b;
+    out property <color> accent-gold-press: #c49220;
+    out property <color> accent-green: #52c97a;
+    out property <color> accent-red: #e05a5a;
+    out property <color> accent-red-hover: #ec6c6c;
+    out property <color> accent-red-press: #c44848;
+
+    // Layout
+    out property <length> edge-gutter: 36px;
+    out property <length> nav-height: 56px;
+    out property <length> card-radius: 2px;
+
+    // Quiet cinema timings
+    out property <duration> anim-hover: 160ms;
+    out property <duration> anim-fast: 120ms;
+    out property <duration> anim-slide: 220ms;
+    out property <duration> anim-card: 220ms;
+    out property <duration> anim-slow: 360ms;
+}
+
+// ── Core media models ────────────────────────────────────────────────────────
+
+export struct MediaCardItem {
+    id: int,
+    media-type: string,
+    title: string,
+    year: string,
+    rating: string,
+    badge: string,
+    image: image,
+    progress: float,
+    subtitle: string,
+}
+
+export struct ShelfSection {
+    slug: string,
+    title: string,
+    landscape: bool,
+    items: [MediaCardItem],
+}
+
+export struct DirectorItem {
+    id: int,
+    name: string,
+    known-for: string,
+    image: image,
+    gray-image: image,
+}
+
+export struct CastItem {
+    id: int,
+    name: string,
+    character: string,
+    initials: string,
+    image: image,
+}
+
+export struct EpisodeItem {
+    season: int,
+    episode: int,
+    title: string,
+    overview: string,
+    runtime: string,
+    image: image,
+    watched: bool,
+    progress: float,
+    progress-label: string,
+    batch-file-index: int,
+    batch-percent: float,
+    batch-label: string,
+    active: bool,
+}
+
+export struct LibraryItem {
+    info-hash: string,
+    title: string,
+    quality: string,
+    size-text: string,
+    status-text: string,
+    status-kind: string,
+    progress: float,
+    pinned: bool,
+    complete: bool,
+    resume-text: string,
+    can-resume-download: bool,
+    is-downloading: bool,
+    is-failed: bool,
+    seed-active: bool,
+    seed-text: string,
+    image: image,
+}
+
+export struct QualityOption {
+    quality: string,
+    size-text: string,
+}
+
+export struct ServerOption {
+    index: int,
+    label: string,
+    size-text: string,
+    active: bool,
+    failed: bool,
+}
+
+export struct SubtitleOption {
+    index: int,
+    label: string,
+    active: bool,
+}
+
+export struct SearchPreviewItem {
+    id: int,
+    media-type: string,
+    title: string,
+    meta: string,
+    image: image,
+}
+
+// ── Supporting models for secondary surfaces ─────────────────────────────────
+
+export struct HeroItem {
+    id: int,
+    media-type: string,
+    title: string,
+    year: string,
+    rating: string,
+    overview: string,
+    image: image,
+}
+
+export struct SeasonTab {
+    season: int,
+    label: string,
+}
+
+export struct MovieDetail {
+    id: int,
+    title: string,
+    year: string,
+    runtime: string,
+    rating: string,
+    overview: string,
+    tagline: string,
+    genres: [string],
+    director-id: int,
+    director-name: string,
+    backdrop: image,
+    poster: image,
+    play-label: string,
+    watched-ratio: float,
+    watched-text: string,
+    download-label: string,
+    download-kind: string, // idle | starting | downloading | completed
+    cast: [CastItem],
+    similar: [MediaCardItem],
+}
+
+export struct TVDetail {
+    id: int,
+    title: string,
+    year: string,
+    seasons-label: string,
+    rating: string,
+    overview: string,
+    tagline: string,
+    genres: [string],
+    backdrop: image,
+    poster: image,
+    seasons: [SeasonTab],
+    selected-season: int,
+    season-heading: string,
+    season-loading: bool,
+    season-error: string,
+    episodes: [EpisodeItem],
+    cast: [CastItem],
+}
+
+export struct PersonDetail {
+    id: int,
+    name: string,
+    meta: string,
+    biography: string,
+    image: image,
+    is-director: bool,
+    films-label: string,
+    series-label: string,
+    directing-label: string,
+    films: [MediaCardItem],
+    series: [MediaCardItem],
+    directing: [MediaCardItem],
+}
+
+export struct ShelfDetail {
+    slug: string,
+    title: string,
+    page-text: string,
+    items: [MediaCardItem],
+}

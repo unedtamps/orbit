@@ -1,0 +1,417 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme, LibraryItem } from "theme.slint";
+import {
+    Spinner,
+    PlayButton,
+    CompactButton,
+    EditorialButton
+} from "components.slint";
+
+component LibraryRow inherits Rectangle {
+    in property <LibraryItem> item;
+
+    callback play-clicked();
+    callback resume-download-clicked();
+    callback cancel-download-clicked();
+    callback seed-toggle-clicked();
+    callback pin-toggle-clicked();
+    callback delete-requested();
+
+    function status-color() -> color {
+        if root.item.status-kind == "gold" {
+            return Theme.accent-gold;
+        }
+        if root.item.status-kind == "green" {
+            return Theme.accent-green;
+        }
+        if root.item.status-kind == "red" {
+            return Theme.accent-red;
+        }
+        if root.item.status-kind == "muted" {
+            return Theme.ink-muted;
+        }
+        if root.item.status-kind == "secondary" {
+            return Theme.ink-secondary;
+        }
+        return Theme.ink-secondary;
+    }
+
+    height: max(104px, row-layout.preferred-height);
+    border-radius: Theme.card-radius;
+    border-width: 1px;
+    background: hover.has-hover ? Theme.bg-surface-hover : Theme.bg-surface;
+    border-color: hover.has-hover ? Theme.border-strong : Theme.border-hairline;
+
+    animate background, border-color { duration: Theme.anim-hover; easing: ease-out; }
+
+    // Left gold accent bar growing symmetrically on hover
+    Rectangle {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        width: 2px;
+        height: hover.has-hover ? parent.height - 20px : 0px;
+        border-radius: 1px;
+        background: Theme.accent-gold;
+
+        animate height { duration: 180ms; easing: ease-out; }
+    }
+
+    hover := TouchArea {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+    }
+
+    row-layout := HorizontalLayout {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        width: 100%;
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 16px;
+        cross-axis-alignment: center;
+
+        // Poster thumbnail 54 x 80
+        Rectangle {
+            width: 54px;
+            height: 80px;
+            background: Theme.bg-true-black;
+            border-width: 1px;
+            border-color: Theme.border-hairline;
+            border-radius: Theme.card-radius;
+            clip: true;
+
+            Image {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                source: root.item.image;
+                image-fit: cover;
+                opacity: root.item.image.width > 0 ? 1 : 0;
+                transform-origin: { x: self.width / 2, y: self.height / 2 };
+                transform-scale-x: hover.has-hover ? 105% : 100%;
+                transform-scale-y: hover.has-hover ? 105% : 100%;
+
+                animate opacity, transform-scale-x, transform-scale-y { duration: 220ms; easing: ease-out; }
+            }
+        }
+
+        // Title + metadata + hairline progress
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 6px;
+
+            Text {
+                width: 100%;
+                text: root.item.title;
+                font-size: 15px;
+                font-weight: 600;
+                color: Theme.ink-primary;
+                wrap: no-wrap;
+                overflow: elide;
+                max-lines: 1;
+            }
+
+            FlexboxLayout {
+                width: 100%;
+                flex-wrap: wrap;
+                spacing-horizontal: 12px;
+                spacing-vertical: 4px;
+                cross-axis-alignment: center;
+
+                if root.item.quality != "" : Text {
+                    text: root.item.quality;
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Theme.ink-secondary;
+                    vertical-alignment: center;
+                }
+                if root.item.pinned : Text {
+                    text: "Saved";
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Theme.accent-gold;
+                    vertical-alignment: center;
+                }
+                if !root.item.pinned : Text {
+                    text: "Cached";
+                    font-size: 12px;
+                    color: Theme.ink-muted;
+                    vertical-alignment: center;
+                }
+                if root.item.size-text != "" : Text {
+                    text: root.item.size-text;
+                    font-size: 12px;
+                    color: Theme.ink-secondary;
+                    vertical-alignment: center;
+                }
+                if root.item.status-text != "" : Text {
+                    text: root.item.status-text;
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: root.status-color();
+                    vertical-alignment: center;
+                }
+                if root.item.seed-text != "" : Text {
+                    text: root.item.seed-text;
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: root.item.seed-active ? Theme.accent-gold : Theme.ink-muted;
+                    vertical-alignment: center;
+                    wrap: no-wrap;
+                    overflow: elide;
+                    max-lines: 1;
+                }
+            }
+
+            if !root.item.complete || root.item.is-downloading : Rectangle {
+                width: 100%;
+                max-width: 320px;
+                height: 2px;
+                background: #ffffff1f;
+
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    height: 2px;
+                    width: parent.width * min(1, max(0, root.item.progress));
+                    background: Theme.accent-gold;
+
+                    animate width { duration: 220ms; easing: ease-out; }
+                }
+            }
+        }
+
+        // Actions
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: 8px;
+            cross-axis-alignment: center;
+
+            if !root.item.is-downloading && !root.item.is-failed : PlayButton {
+                compact: true;
+                text: root.item.resume-text != "" ? root.item.resume-text : "PLAY";
+                clicked => root.play-clicked();
+            }
+            if root.item.can-resume-download : CompactButton {
+                text: "↓ RESUME";
+                gold: true;
+                clicked => root.resume-download-clicked();
+            }
+            if root.item.is-downloading : CompactButton {
+                text: "CANCEL";
+                clicked => root.cancel-download-clicked();
+            }
+            if root.item.complete && !root.item.is-downloading : CompactButton {
+                text: root.item.seed-active ? "PAUSE" : "SEED";
+                active: root.item.seed-active;
+                clicked => root.seed-toggle-clicked();
+            }
+            if !root.item.is-downloading && !root.item.is-failed : CompactButton {
+                text: root.item.pinned ? "SAVED" : "KEEP";
+                active: root.item.pinned;
+                clicked => root.pin-toggle-clicked();
+            }
+            if !root.item.is-downloading : CompactButton {
+                text: "DELETE";
+                clicked => root.delete-requested();
+            }
+        }
+    }
+}
+
+export component LibraryView inherits Rectangle {
+    in property <[LibraryItem]> items: [];
+    in property <string> filter: "all"; // all | downloaded | saved | cached | seeding
+    in property <string> seed-summary: "";
+    in property <string> seed-kind: "muted"; // gold | secondary | muted
+    in property <string> storage-summary: "RAM only";
+    in property <bool> cache-enabled: false;
+    in property <bool> can-clear: false;
+
+    callback filter-changed(filter: string);
+    callback play-clicked(info-hash: string);
+    callback resume-download-clicked(info-hash: string);
+    callback cancel-download-clicked(info-hash: string);
+    callback seed-toggle-clicked(info-hash: string);
+    callback pin-toggle-clicked(info-hash: string);
+    callback delete-requested(info-hash: string, title: string, size-text: string);
+    callback clear-cache-clicked();
+    callback settings-clicked();
+
+    function empty-message() -> string {
+        if root.filter == "downloaded" {
+            return "No downloads yet.";
+        }
+        if root.filter == "seeding" {
+            return "No seeding titles.";
+        }
+        if root.filter == "saved" {
+            return "No saved titles.";
+        }
+        if root.filter == "cached" {
+            return "No cached titles.";
+        }
+        return "No cached titles yet.";
+    }
+
+    function seed-color() -> color {
+        if root.seed-kind == "gold" {
+            return Theme.accent-gold;
+        }
+        if root.seed-kind == "secondary" {
+            return Theme.ink-secondary;
+        }
+        return Theme.ink-muted;
+    }
+
+    background: Theme.bg-obsidian;
+
+    ScrollView {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        vertical-scrollbar-policy: always-off;
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.width;
+
+        VerticalLayout {
+            width: 100%;
+            alignment: start;
+            padding-top: 36px;
+            padding-left: Theme.edge-gutter;
+            padding-right: Theme.edge-gutter;
+            padding-bottom: 56px;
+            spacing: 24px;
+
+            // Header row
+            HorizontalLayout {
+                width: 100%;
+                alignment: space-between;
+                cross-axis-alignment: end;
+                padding-bottom: 14px;
+
+                Text {
+                    text: "Library";
+                    font-size: 30px;
+                    font-weight: 700;
+                    letter-spacing: -0.5px;
+                    color: Theme.ink-primary;
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    cross-axis-alignment: center;
+
+                    if root.seed-summary != "" : Text {
+                        text: root.seed-summary;
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: root.seed-color();
+                    }
+                    Text {
+                        text: root.storage-summary;
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: root.cache-enabled ? Theme.ink-secondary : Theme.ink-muted;
+                    }
+                    if root.can-clear : CompactButton {
+                        text: "CLEAR CACHE";
+                        clicked => root.clear-cache-clicked();
+                    }
+                }
+            }
+            Rectangle {
+                width: 100%;
+                height: 1px;
+                background: Theme.border-hairline;
+            }
+
+            // Filter tabs
+            HorizontalLayout {
+                spacing: 8px;
+                cross-axis-alignment: center;
+                alignment: start;
+
+                CompactButton {
+                    text: "ALL";
+                    active: root.filter == "all" || root.filter == "";
+                    clicked => root.filter-changed("all");
+                }
+                CompactButton {
+                    text: "DOWNLOADED";
+                    active: root.filter == "downloaded";
+                    clicked => root.filter-changed("downloaded");
+                }
+                CompactButton {
+                    text: "SAVED";
+                    active: root.filter == "saved";
+                    clicked => root.filter-changed("saved");
+                }
+                CompactButton {
+                    text: "CACHED";
+                    active: root.filter == "cached";
+                    clicked => root.filter-changed("cached");
+                }
+                CompactButton {
+                    text: "SEEDING";
+                    active: root.filter == "seeding";
+                    clicked => root.filter-changed("seeding");
+                }
+            }
+
+            // Empty / disabled states
+            if !root.cache-enabled && root.items.length == 0 && root.filter != "downloaded" : VerticalLayout {
+                width: 100%;
+                alignment: center;
+                padding-top: 64px;
+                padding-bottom: 64px;
+                spacing: 14px;
+
+                Text {
+                    text: "Disk cache is off.";
+                    font-size: 14px;
+                    color: Theme.ink-secondary;
+                    horizontal-alignment: center;
+                }
+                EditorialButton {
+                    text: "SETTINGS";
+                    clicked => root.settings-clicked();
+                }
+            }
+            if (root.cache-enabled || root.items.length > 0 || root.filter == "downloaded") && root.items.length == 0 : VerticalLayout {
+                width: 100%;
+                alignment: center;
+                padding-top: 64px;
+                padding-bottom: 64px;
+
+                Text {
+                    text: root.empty-message();
+                    font-size: 14px;
+                    color: Theme.ink-secondary;
+                    horizontal-alignment: center;
+                }
+            }
+
+            // Library rows
+            if root.items.length > 0 : VerticalLayout {
+                width: 100%;
+                spacing: 10px;
+
+                for item in root.items : LibraryRow {
+                    item: item;
+                    play-clicked => root.play-clicked(item.info-hash);
+                    resume-download-clicked => root.resume-download-clicked(item.info-hash);
+                    cancel-download-clicked => root.cancel-download-clicked(item.info-hash);
+                    seed-toggle-clicked => root.seed-toggle-clicked(item.info-hash);
+                    pin-toggle-clicked => root.pin-toggle-clicked(item.info-hash);
+                    delete-requested => root.delete-requested(item.info-hash, item.title, item.size-text);
+                }
+            }
+        }
+    }
+}

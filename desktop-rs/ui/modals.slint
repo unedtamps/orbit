@@ -1,0 +1,1185 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme, QualityOption, CastItem } from "theme.slint";
+import {
+    Spinner,
+    EditorialButton,
+    CompactButton,
+    ToggleSwitch,
+    IconClose
+} from "components.slint";
+
+component ToggleRow inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle: "";
+    in property <bool> checked: false;
+    callback toggled(checked: bool);
+
+    height: root.subtitle != "" ? 44px : 28px;
+    background: transparent;
+
+    HorizontalLayout {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        spacing: 16px;
+        cross-axis-alignment: center;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 3px;
+
+            Text {
+                text: root.title;
+                font-size: 14px;
+                font-weight: 500;
+                color: Theme.ink-primary;
+            }
+            if root.subtitle != "" : Text {
+                text: root.subtitle;
+                font-size: 13px;
+                color: Theme.ink-secondary;
+            }
+        }
+        ToggleSwitch {
+            checked: root.checked;
+            toggled(checked) => root.toggled(checked);
+        }
+    }
+}
+
+component SettingPresetRow inherits Rectangle {
+    in property <string> label;
+    in property <[string]> options;
+    in property <int> active-index: -1;
+    callback selected(index: int);
+
+    height: max(32px, presets.preferred-height);
+    background: transparent;
+
+    HorizontalLayout {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        spacing: 8px;
+        cross-axis-alignment: center;
+
+        Text {
+            text: root.label;
+            width: 84px;
+            font-size: 13px;
+            color: Theme.ink-secondary;
+            vertical-alignment: center;
+        }
+        presets := FlexboxLayout {
+            horizontal-stretch: 1;
+            flex-wrap: wrap;
+            spacing-horizontal: 6px;
+            spacing-vertical: 6px;
+            cross-axis-alignment: center;
+
+            for label[idx] in root.options : CompactButton {
+                text: label;
+                active: idx == root.active-index;
+                clicked => root.selected(idx);
+            }
+        }
+    }
+}
+
+// ── Settings Modal ───────────────────────────────────────────────────────────
+
+export component SettingsModal inherits Rectangle {
+    in property <string> url: "";
+    in property <string> cache-usage: "RAM only";
+    in property <bool> cache-enabled: false;
+    in property <int> cache-gb: 0;
+    in property <bool> cache-ram-original: true;
+    in property <bool> prefetch-next: true;
+    in property <bool> hardware-decode: false;
+    in property <bool> hardware-decode-original: false;
+    in property <bool> seed-enabled: false;
+    in property <int> upload-kbps: 0;
+    in property <float> seed-ratio: 0;
+    in property <int> max-seeds: 3;
+    in property <string> status: "";
+    in property <string> status-kind: ""; // optional: gold | red | error | secondary
+    in property <string> stamp: "";
+
+    callback url-changed(text: string);
+    callback cache-gb-changed(gb: int);
+    callback prefetch-next-toggled(checked: bool);
+    callback hardware-decode-toggled(checked: bool);
+    callback seed-enabled-toggled(checked: bool);
+    callback upload-kbps-changed(kbps: int);
+    callback seed-ratio-changed(ratio: float);
+    callback max-seeds-changed(count: int);
+    callback clear-cache-clicked();
+    callback cancelled();
+    callback save-requested();
+
+    private property <string> draft-url: "";
+
+    function upload-value(i: int) -> int {
+        if i == 0 { return 256; }
+        if i == 1 { return 512; }
+        if i == 2 { return 1024; }
+        if i == 3 { return 2048; }
+        return 0;
+    }
+    function upload-index() -> int {
+        if root.upload-kbps == 256 { return 0; }
+        if root.upload-kbps == 512 { return 1; }
+        if root.upload-kbps == 1024 { return 2; }
+        if root.upload-kbps == 2048 { return 3; }
+        if root.upload-kbps == 0 { return 4; }
+        return -1;
+    }
+    function ratio-value(i: int) -> float {
+        if i == 0 { return 1; }
+        if i == 1 { return 1.5; }
+        if i == 2 { return 2; }
+        if i == 3 { return 3; }
+        return 0;
+    }
+    function ratio-index() -> int {
+        if abs(root.seed-ratio - 1) < 0.01 { return 0; }
+        if abs(root.seed-ratio - 1.5) < 0.01 { return 1; }
+        if abs(root.seed-ratio - 2) < 0.01 { return 2; }
+        if abs(root.seed-ratio - 3) < 0.01 { return 3; }
+        if abs(root.seed-ratio) < 0.01 { return 4; }
+        return -1;
+    }
+    function seed-index() -> int {
+        if root.max-seeds == 1 { return 0; }
+        if root.max-seeds == 3 { return 1; }
+        if root.max-seeds == 5 { return 2; }
+        if root.max-seeds == 10 { return 3; }
+        return -1;
+    }
+    function seed-value(i: int) -> int {
+        if i == 0 { return 1; }
+        if i == 1 { return 3; }
+        if i == 2 { return 5; }
+        return 10;
+    }
+
+    init => {
+        self.draft-url = root.url;
+    }
+    changed url => {
+        if (root.url != self.draft-url) {
+            self.draft-url = root.url;
+        }
+    }
+
+    width: 100%;
+    height: 100%;
+    background: #000000c7;
+
+    // Swallow clicks on the backdrop.
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+    }
+
+    HorizontalLayout {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        alignment: center;
+        padding: 20px;
+
+        Rectangle {
+            width: 600px;
+            height: min(564px, root.height - 40px);
+            background: Theme.bg-surface;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            border-radius: Theme.card-radius;
+
+            VerticalLayout {
+                x: 0;
+                y: 0;
+                width: 100%;
+                height: 100%;
+                padding-left: 24px;
+                padding-right: 24px;
+                padding-top: 16px;
+                padding-bottom: 16px;
+                spacing: 10px;
+
+                // Header
+                HorizontalLayout {
+                    width: 100%;
+                    alignment: space-between;
+                    cross-axis-alignment: center;
+                    padding-bottom: 10px;
+
+                    Text {
+                        text: "Settings";
+                        font-size: 18px;
+                        font-weight: 700;
+                        color: Theme.ink-primary;
+                    }
+                    close-button := Rectangle {
+                        width: 28px;
+                        height: 28px;
+                        border-width: 1px;
+                        border-color: close-touch.has-hover ? Theme.border-strong : Theme.border-hairline;
+                        border-radius: Theme.card-radius;
+                        background: close-touch.pressed ? Theme.bg-raised : close-touch.has-hover ? Theme.bg-surface-hover : transparent;
+                        transform-origin: { x: self.width / 2, y: self.height / 2 };
+                        transform-scale-x: close-touch.pressed ? 94% : 100%;
+                        transform-scale-y: close-touch.pressed ? 94% : 100%;
+
+                        animate background, border-color { duration: Theme.anim-hover; easing: ease-out; }
+                        animate transform-scale-x, transform-scale-y { duration: Theme.anim-fast; easing: ease-out; }
+
+                        IconClose {
+                            x: (parent.width - 13px) / 2;
+                            y: (parent.height - 13px) / 2;
+                            icon-size: 13px;
+                            tint: close-touch.has-hover ? Theme.ink-primary : Theme.ink-secondary;
+                        }
+                        close-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => root.cancelled();
+                        }
+                    }
+                }
+                Rectangle {
+                    width: 100%;
+                    height: 1px;
+                    background: Theme.border-hairline;
+                }
+
+                // Scrollable settings body
+                ScrollView {
+                    width: 100%;
+                    vertical-stretch: 1;
+                    horizontal-stretch: 1;
+                    vertical-scrollbar-policy: always-off;
+                    horizontal-scrollbar-policy: always-off;
+                    content-width: self.width;
+
+                    VerticalLayout {
+                        width: 100%;
+                        padding-right: 6px;
+                        spacing: 12px;
+
+                        // Server
+                        VerticalLayout {
+                            width: 100%;
+                            spacing: 6px;
+
+                            Text {
+                                text: "Server";
+                                font-size: 13px;
+                                font-weight: 600;
+                                color: Theme.ink-secondary;
+                            }
+                            Rectangle {
+                                width: 100%;
+                                height: 34px;
+                                background: Theme.bg-obsidian;
+                                border-width: 1px;
+                                border-color: url-input.has-focus ? #919191 : Theme.border-hairline;
+                                border-radius: Theme.card-radius;
+
+                                animate border-color { duration: Theme.anim-hover; easing: ease-out; }
+
+                                url-input := TextInput {
+                                    x: 10px;
+                                    y: 0;
+                                    width: parent.width - 20px;
+                                    height: parent.height;
+                                    text <=> root.draft-url;
+                                    font-size: 13.5px;
+                                    color: Theme.ink-primary;
+                                    selection-background-color: #f5f5f540;
+                                    selection-foreground-color: #ffffff;
+                                    text-cursor-width: 1px;
+                                    single-line: true;
+                                    vertical-alignment: center;
+                                    edited => root.url-changed(root.draft-url);
+                                }
+                            }
+                            FlexboxLayout {
+                                width: 100%;
+                                flex-wrap: wrap;
+                                spacing-horizontal: 8px;
+                                spacing-vertical: 8px;
+
+                                CompactButton {
+                                    text: "LOCALHOST";
+                                    active: root.draft-url == "http://127.0.0.1:9999" || root.draft-url == "http://localhost:9999";
+                                    clicked => {
+                                        root.draft-url = "http://localhost:9999";
+                                        root.url-changed(root.draft-url);
+                                    }
+                                }
+                                CompactButton {
+                                    text: "ORBIT.UNEDOTAMPUBOLON.COM";
+                                    active: root.draft-url == "https://orbit.unedotampubolon.com";
+                                    clicked => {
+                                        root.draft-url = "https://orbit.unedotampubolon.com";
+                                        root.url-changed(root.draft-url);
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            width: 100%;
+                            height: 1px;
+                            background: Theme.border-hairline;
+                        }
+
+                        // Cache
+                        VerticalLayout {
+                            width: 100%;
+                            spacing: 6px;
+
+                            HorizontalLayout {
+                                width: 100%;
+                                alignment: space-between;
+                                cross-axis-alignment: center;
+
+                                Text {
+                                    text: "Cache";
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    color: Theme.ink-secondary;
+                                }
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    cross-axis-alignment: center;
+
+                                    Text {
+                                        text: root.cache-usage;
+                                        font-size: 12px;
+                                        color: Theme.ink-secondary;
+                                    }
+                                    if root.cache-enabled : CompactButton {
+                                        text: "CLEAR CACHE";
+                                        clicked => root.clear-cache-clicked();
+                                    }
+                                }
+                            }
+                            FlexboxLayout {
+                                width: 100%;
+                                flex-wrap: wrap;
+                                spacing-horizontal: 8px;
+                                spacing-vertical: 8px;
+
+                                CompactButton {
+                                    text: "OFF (RAM)";
+                                    active: root.cache-gb == 0;
+                                    clicked => root.cache-gb-changed(0);
+                                }
+                                CompactButton {
+                                    text: "2 GB";
+                                    active: root.cache-gb == 2;
+                                    clicked => root.cache-gb-changed(2);
+                                }
+                                CompactButton {
+                                    text: "5 GB";
+                                    active: root.cache-gb == 5;
+                                    clicked => root.cache-gb-changed(5);
+                                }
+                                CompactButton {
+                                    text: "10 GB";
+                                    active: root.cache-gb == 10;
+                                    clicked => root.cache-gb-changed(10);
+                                }
+                                CompactButton {
+                                    text: "20 GB";
+                                    active: root.cache-gb == 20;
+                                    clicked => root.cache-gb-changed(20);
+                                }
+                            }
+                            if (root.cache-gb == 0) != root.cache-ram-original : Text {
+                                text: "Restart required to switch between RAM and disk cache.";
+                                font-size: 13px;
+                                color: Theme.accent-gold;
+                            }
+                        }
+
+                        Rectangle {
+                            width: 100%;
+                            height: 1px;
+                            background: Theme.border-hairline;
+                        }
+
+                        // Playback
+                        VerticalLayout {
+                            width: 100%;
+                            spacing: 6px;
+
+                            Text {
+                                text: "Playback";
+                                font-size: 13px;
+                                font-weight: 600;
+                                color: Theme.ink-secondary;
+                            }
+                            ToggleRow {
+                                title: "Pre-download next TV episode";
+                                checked: root.prefetch-next;
+                                toggled(checked) => root.prefetch-next-toggled(checked);
+                            }
+                            ToggleRow {
+                                title: "Hardware decode (GPU)";
+                                checked: root.hardware-decode;
+                                toggled(checked) => root.hardware-decode-toggled(checked);
+                            }
+                        }
+
+                        Rectangle {
+                            width: 100%;
+                            height: 1px;
+                            background: Theme.border-hairline;
+                        }
+
+                        // Seeding
+                        VerticalLayout {
+                            width: 100%;
+                            spacing: 7px;
+
+                            Text {
+                                text: "Seeding";
+                                font-size: 13px;
+                                font-weight: 600;
+                                color: Theme.ink-secondary;
+                            }
+                            ToggleRow {
+                                title: "Seed completed titles";
+                                subtitle: "Auto-pauses while streaming or downloading";
+                                checked: root.seed-enabled;
+                                toggled(checked) => root.seed-enabled-toggled(checked);
+                            }
+
+                            SettingPresetRow {
+                                label: "Upload limit";
+                                options: ["256 KB/s", "512 KB/s", "1 MB/s", "2 MB/s", "UNLIMITED"];
+                                active-index: root.upload-index();
+                                selected(idx) => root.upload-kbps-changed(root.upload-value(idx));
+                            }
+                            SettingPresetRow {
+                                label: "Stop ratio";
+                                options: ["1.0", "1.5", "2.0", "3.0", "UNLIMITED"];
+                                active-index: root.ratio-index();
+                                selected(idx) => root.seed-ratio-changed(root.ratio-value(idx));
+                            }
+                            SettingPresetRow {
+                                label: "Max active";
+                                options: ["1", "3", "5", "10"];
+                                active-index: root.seed-index();
+                                selected(idx) => root.max-seeds-changed(root.seed-value(idx));
+                            }
+                        }
+                    }
+                }
+
+                // Footer
+                VerticalLayout {
+                    width: 100%;
+                    spacing: 8px;
+
+                    if root.status != "" : Text {
+                        width: 100%;
+                        text: root.status;
+                        font-size: 13px;
+                        color: root.status-kind == "gold" ? Theme.accent-gold : root.status-kind == "secondary" ? Theme.ink-secondary : Theme.accent-red;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        width: 100%;
+                        alignment: space-between;
+                        cross-axis-alignment: center;
+
+                        if root.stamp != "" : Text {
+                            text: root.stamp;
+                            font-size: 12px;
+                            letter-spacing: 0.2px;
+                            color: Theme.ink-muted;
+                            wrap: no-wrap;
+                            overflow: elide;
+                        }
+                        if root.stamp == "" : Rectangle {
+                            width: 1px;
+                            height: 1px;
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            horizontal-stretch: 0;
+
+                            EditorialButton {
+                                text: "CANCEL";
+                                clicked => root.cancelled();
+                            }
+                            EditorialButton {
+                                text: "SAVE";
+                                primary: true;
+                                clicked => root.save-requested();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ── Download Quality Picker Modal ─────────────────────────────────────────────
+
+component QualityRow inherits Rectangle {
+    in property <QualityOption> option;
+    callback clicked();
+
+    height: 40px;
+    border-width: 1px;
+    border-color: touch.has-hover ? Theme.border-strong : Theme.border-hairline;
+    border-radius: Theme.card-radius;
+    background: touch.pressed ? Theme.bg-raised : touch.has-hover ? Theme.bg-surface-hover : transparent;
+    transform-origin: { x: self.width / 2, y: self.height / 2 };
+    transform-scale-x: touch.pressed ? 98.5% : 100%;
+    transform-scale-y: touch.pressed ? 98.5% : 100%;
+
+    animate background, border-color, transform-scale-x, transform-scale-y { duration: Theme.anim-fast; easing: ease-out; }
+
+    // Left gold indicator bar
+    Rectangle {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        width: 2px;
+        height: touch.has-hover ? parent.height - 14px : 0px;
+        border-radius: 1px;
+        background: Theme.accent-gold;
+
+        animate height { duration: 180ms; easing: ease-out; }
+    }
+
+    Text {
+        x: touch.has-hover ? 14px : 10px;
+        y: (parent.height - self.height) / 2;
+        text: root.option.quality;
+        font-size: 14px;
+        font-weight: 700;
+        color: touch.has-hover ? Theme.accent-gold : Theme.ink-primary;
+        wrap: no-wrap;
+        overflow: elide;
+        max-lines: 1;
+
+        animate x, color { duration: Theme.anim-fast; easing: ease-out; }
+    }
+    if root.option.size-text != "" : Text {
+        x: parent.width - 10px - self.width;
+        y: (parent.height - self.height) / 2;
+        text: root.option.size-text;
+        font-size: 13px;
+        color: touch.has-hover ? Theme.ink-primary : Theme.ink-secondary;
+
+        animate color { duration: Theme.anim-fast; easing: ease-out; }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => root.clicked();
+    }
+}
+
+export component DownloadPickerModal inherits Rectangle {
+    in property <bool> cache-enabled: false;
+    in property <bool> loading: false;
+    in property <bool> unavailable: false;
+    in property <string> error-text: "";
+    in property <[QualityOption]> qualities: [];
+
+    callback closed();
+    callback settings-clicked();
+    callback retry-clicked();
+    callback quality-selected(quality: string);
+
+    width: 100%;
+    height: 100%;
+    background: #000000c7;
+
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+    }
+
+    HorizontalLayout {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        alignment: center;
+        padding: 20px;
+
+        Rectangle {
+            width: 320px;
+            height: content.preferred-height;
+            background: Theme.bg-surface;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            border-radius: Theme.card-radius;
+
+            content := VerticalLayout {
+                x: 0;
+                y: 0;
+                width: 100%;
+                padding: 14px;
+                spacing: 8px;
+
+                HorizontalLayout {
+                    width: 100%;
+                    alignment: space-between;
+                    cross-axis-alignment: center;
+                    padding-bottom: 8px;
+
+                    Text {
+                        text: "Download";
+                        font-size: 16px;
+                        font-weight: 700;
+                        color: Theme.ink-primary;
+                    }
+                    dl-close := Rectangle {
+                        width: 28px;
+                        height: 28px;
+                        border-width: 1px;
+                        border-color: dl-close-touch.has-hover ? Theme.border-strong : Theme.border-hairline;
+                        border-radius: Theme.card-radius;
+                        background: dl-close-touch.pressed ? Theme.bg-raised : dl-close-touch.has-hover ? Theme.bg-surface-hover : transparent;
+                        transform-origin: { x: self.width / 2, y: self.height / 2 };
+                        transform-scale-x: dl-close-touch.pressed ? 94% : 100%;
+                        transform-scale-y: dl-close-touch.pressed ? 94% : 100%;
+
+                        animate background, border-color { duration: Theme.anim-hover; easing: ease-out; }
+                        animate transform-scale-x, transform-scale-y { duration: Theme.anim-fast; easing: ease-out; }
+
+                        IconClose {
+                            x: (parent.width - 13px) / 2;
+                            y: (parent.height - 13px) / 2;
+                            icon-size: 13px;
+                            tint: dl-close-touch.has-hover ? Theme.ink-primary : Theme.ink-secondary;
+                        }
+                        dl-close-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => root.closed();
+                        }
+                    }
+                }
+                Rectangle {
+                    width: 100%;
+                    height: 1px;
+                    background: Theme.border-hairline;
+                }
+
+                if !root.cache-enabled : HorizontalLayout {
+                    width: 100%;
+                    alignment: space-between;
+                    cross-axis-alignment: center;
+
+                    Text {
+                        text: "Enable disk cache";
+                        font-size: 14px;
+                        color: Theme.ink-secondary;
+                    }
+                    EditorialButton {
+                        text: "SETTINGS";
+                        clicked => root.settings-clicked();
+                    }
+                }
+
+                if root.cache-enabled && root.loading : VerticalLayout {
+                    width: 100%;
+                    alignment: center;
+                    padding-top: 14px;
+                    padding-bottom: 14px;
+                    spacing: 10px;
+
+                    Spinner {
+                        size: 22px;
+                    }
+                    Text {
+                        text: "Finding qualities…";
+                        font-size: 13px;
+                        color: Theme.ink-secondary;
+                        horizontal-alignment: center;
+                    }
+                }
+
+                if root.cache-enabled && !root.loading && root.unavailable : HorizontalLayout {
+                    width: 100%;
+                    alignment: space-between;
+                    cross-axis-alignment: center;
+
+                    Text {
+                        text: "Unavailable";
+                        font-size: 14px;
+                        color: Theme.ink-secondary;
+                    }
+                    EditorialButton {
+                        text: "RETRY";
+                        clicked => root.retry-clicked();
+                    }
+                }
+
+                if root.cache-enabled && !root.loading && !root.unavailable : VerticalLayout {
+                    width: 100%;
+                    spacing: 6px;
+
+                    for q in root.qualities : QualityRow {
+                        option: q;
+                        clicked => root.quality-selected(q.quality);
+                    }
+                }
+
+                if root.error-text != "" : Text {
+                    width: 100%;
+                    text: root.error-text;
+                    font-size: 13px;
+                    color: Theme.accent-red;
+                    wrap: no-wrap;
+                    overflow: elide;
+                    max-lines: 1;
+                }
+            }
+        }
+    }
+}
+
+// ── Delete Warning Modal ─────────────────────────────────────────────────────
+
+export component DeleteWarningModal inherits Rectangle {
+    in property <string> title: "";
+    in property <string> message: "Removed permanently from disk.";
+
+    callback cancelled();
+    callback confirmed();
+
+    width: 100%;
+    height: 100%;
+    background: #000000c7;
+
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+    }
+
+    HorizontalLayout {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        alignment: center;
+        padding: 20px;
+
+        Rectangle {
+            width: 360px;
+            height: content.preferred-height;
+            background: Theme.bg-surface;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            border-radius: Theme.card-radius;
+
+            content := VerticalLayout {
+                x: 0;
+                y: 0;
+                width: 100%;
+                padding: 18px;
+                spacing: 14px;
+
+                HorizontalLayout {
+                    width: 100%;
+                    alignment: space-between;
+                    cross-axis-alignment: center;
+                    padding-bottom: 10px;
+
+                    Text {
+                        text: "Delete file?";
+                        font-size: 16px;
+                        font-weight: 700;
+                        color: Theme.ink-primary;
+                    }
+                    del-close := Rectangle {
+                        width: 28px;
+                        height: 28px;
+                        border-width: 1px;
+                        border-color: del-close-touch.has-hover ? Theme.border-strong : Theme.border-hairline;
+                        border-radius: Theme.card-radius;
+                        background: del-close-touch.pressed ? Theme.bg-raised : del-close-touch.has-hover ? Theme.bg-surface-hover : transparent;
+                        transform-origin: { x: self.width / 2, y: self.height / 2 };
+                        transform-scale-x: del-close-touch.pressed ? 94% : 100%;
+                        transform-scale-y: del-close-touch.pressed ? 94% : 100%;
+
+                        animate background, border-color { duration: Theme.anim-hover; easing: ease-out; }
+                        animate transform-scale-x, transform-scale-y { duration: Theme.anim-fast; easing: ease-out; }
+
+                        IconClose {
+                            x: (parent.width - 13px) / 2;
+                            y: (parent.height - 13px) / 2;
+                            icon-size: 13px;
+                            tint: del-close-touch.has-hover ? Theme.ink-primary : Theme.ink-secondary;
+                        }
+                        del-close-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => root.cancelled();
+                        }
+                    }
+                }
+                Rectangle {
+                    width: 100%;
+                    height: 1px;
+                    background: Theme.border-hairline;
+                }
+
+                VerticalLayout {
+                    width: 100%;
+                    spacing: 4px;
+
+                    Text {
+                        width: 100%;
+                        text: root.title;
+                        font-size: 14px;
+                        font-weight: 600;
+                        color: Theme.ink-primary;
+                        wrap: word-wrap;
+                        overflow: elide;
+                        max-lines: 2;
+                    }
+                    Text {
+                        width: 100%;
+                        text: root.message;
+                        font-size: 14px;
+                        line-height-factor: 1.38;
+                        color: Theme.ink-secondary;
+                        wrap: word-wrap;
+                    }
+                }
+
+                HorizontalLayout {
+                    width: 100%;
+                    alignment: end;
+                    spacing: 8px;
+                    padding-top: 2px;
+
+                    EditorialButton {
+                        text: "CANCEL";
+                        clicked => root.cancelled();
+                    }
+                    Rectangle {
+                        height: 34px;
+                        width: del-label.width + 36px;
+                        border-radius: Theme.card-radius;
+                        border-width: 1px;
+                        background: del-touch.pressed ? Theme.accent-red-press : del-touch.has-hover ? Theme.accent-red-hover : Theme.accent-red;
+                        border-color: del-touch.pressed ? Theme.accent-red-press : del-touch.has-hover ? Theme.accent-red-hover : Theme.accent-red;
+                        transform-origin: { x: self.width / 2, y: self.height / 2 };
+                        transform-scale-x: del-touch.pressed ? 96% : 100%;
+                        transform-scale-y: del-touch.pressed ? 96% : 100%;
+
+                        animate background, border-color { duration: Theme.anim-hover; easing: ease-out; }
+                        animate transform-scale-x, transform-scale-y { duration: Theme.anim-fast; easing: ease-out; }
+
+                        del-label := Text {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            text: "DELETE";
+                            font-size: 12px;
+                            font-weight: 700;
+                            letter-spacing: 1px;
+                            color: #ffffff;
+                        }
+                        del-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => root.confirmed();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ── All Cast Modal ───────────────────────────────────────────────────────────
+
+export component CastModal inherits Rectangle {
+    in property <string> title: "";
+    in property <[CastItem]> cast: [];
+
+    callback person-clicked(id: int);
+    callback closed();
+
+    width: 100%;
+    height: 100%;
+    background: #000000c7;
+
+    // Clicking outside the panel dismisses the modal.
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        clicked => root.closed();
+    }
+
+    HorizontalLayout {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        alignment: center;
+        padding: 24px;
+
+        Rectangle {
+            width: min(640px, root.width - 48px);
+            height: min(600px, root.height - 64px);
+            background: Theme.bg-surface;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            border-radius: Theme.card-radius;
+            clip: true;
+
+            // Block backdrop click from firing inside the panel.
+            TouchArea {
+                x: 0;
+                y: 0;
+                width: 100%;
+                height: 100%;
+            }
+
+            VerticalLayout {
+                x: 0;
+                y: 0;
+                width: 100%;
+                height: 100%;
+                padding-left: 24px;
+                padding-right: 24px;
+                padding-top: 18px;
+                padding-bottom: 18px;
+                spacing: 12px;
+
+                // Header
+                HorizontalLayout {
+                    width: 100%;
+                    alignment: space-between;
+                    cross-axis-alignment: center;
+
+                    HorizontalLayout {
+                        spacing: 10px;
+                        cross-axis-alignment: center;
+                        alignment: start;
+
+                        Text {
+                            text: "Cast";
+                            font-size: 18px;
+                            font-weight: 700;
+                            color: Theme.ink-primary;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: root.cast.length;
+                            font-size: 13px;
+                            font-weight: 600;
+                            color: Theme.ink-muted;
+                            vertical-alignment: center;
+                        }
+                        if root.title != "" : Text {
+                            text: "·  " + root.title;
+                            font-size: 13px;
+                            color: Theme.ink-secondary;
+                            wrap: no-wrap;
+                            overflow: elide;
+                            max-lines: 1;
+                            max-width: 340px;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    cast-close := Rectangle {
+                        width: 28px;
+                        height: 28px;
+                        border-width: 1px;
+                        border-color: cast-close-touch.has-hover ? Theme.border-strong : Theme.border-hairline;
+                        border-radius: Theme.card-radius;
+                        background: cast-close-touch.pressed ? Theme.bg-raised : cast-close-touch.has-hover ? Theme.bg-surface-hover : transparent;
+                        transform-origin: { x: self.width / 2, y: self.height / 2 };
+                        transform-scale-x: cast-close-touch.pressed ? 94% : 100%;
+                        transform-scale-y: cast-close-touch.pressed ? 94% : 100%;
+
+                        animate background, border-color { duration: Theme.anim-hover; easing: ease-out; }
+                        animate transform-scale-x, transform-scale-y { duration: Theme.anim-fast; easing: ease-out; }
+
+                        IconClose {
+                            x: (parent.width - 13px) / 2;
+                            y: (parent.height - 13px) / 2;
+                            icon-size: 13px;
+                            tint: cast-close-touch.has-hover ? Theme.ink-primary : Theme.ink-secondary;
+                        }
+                        cast-close-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => root.closed();
+                        }
+                    }
+                }
+
+                Rectangle {
+                    width: 100%;
+                    height: 1px;
+                    background: Theme.border-hairline;
+                }
+
+                // Scrollable 2-column cast list
+                cast-scroll := ScrollView {
+                    width: 100%;
+                    vertical-stretch: 1;
+                    horizontal-stretch: 1;
+                    vertical-scrollbar-policy: always-off;
+                    horizontal-scrollbar-policy: always-off;
+                    content-width: self.width;
+
+                    private property <length> col-w: max(220px, floor(((self.width - 12px - 2px) / 2) / 1px) * 1px);
+
+                    FlexboxLayout {
+                        width: 100%;
+                        flex-wrap: wrap;
+                        spacing-horizontal: 12px;
+                        spacing-vertical: 10px;
+                        padding-top: 4px;
+                        padding-bottom: 8px;
+                        alignment: start;
+
+                        for person in root.cast : Rectangle {
+                            width: cast-scroll.col-w;
+                            height: 68px;
+                            border-radius: Theme.card-radius;
+                            border-width: 1px;
+                            background: row-touch.pressed ? Theme.bg-raised : row-touch.has-hover ? Theme.bg-surface-hover : Theme.bg-obsidian;
+                            border-color: row-touch.has-hover ? Theme.border-strong : Theme.border-hairline;
+                            transform-origin: { x: self.width / 2, y: self.height / 2 };
+                            transform-scale-x: row-touch.pressed ? 98.5% : 100%;
+                            transform-scale-y: row-touch.pressed ? 98.5% : 100%;
+
+                            animate background, border-color { duration: Theme.anim-hover; easing: ease-out; }
+                            animate transform-scale-x, transform-scale-y { duration: Theme.anim-fast; easing: ease-out; }
+
+                            // Left gold accent bar growing on hover
+                            Rectangle {
+                                x: 0;
+                                y: (parent.height - self.height) / 2;
+                                width: 2px;
+                                height: row-touch.has-hover ? parent.height - 16px : 0px;
+                                border-radius: 1px;
+                                background: Theme.accent-gold;
+
+                                animate height { duration: 180ms; easing: ease-out; }
+                            }
+
+                            HorizontalLayout {
+                                x: 0;
+                                y: 0;
+                                width: 100%;
+                                height: 100%;
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 12px;
+                                cross-axis-alignment: center;
+
+                                // Circular avatar
+                                Rectangle {
+                                    width: 46px;
+                                    height: 46px;
+                                    border-radius: 23px;
+                                    background: Theme.bg-raised;
+                                    border-width: 1px;
+                                    border-color: row-touch.has-hover ? Theme.accent-gold : #ffffff24;
+                                    clip: true;
+
+                                    animate border-color { duration: Theme.anim-hover; easing: ease-out; }
+
+                                    Text {
+                                        x: 0;
+                                        y: 0;
+                                        width: parent.width;
+                                        height: parent.height;
+                                        text: person.initials;
+                                        font-size: 13px;
+                                        font-weight: 700;
+                                        color: Theme.ink-secondary;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                        opacity: person.image.width > 0 ? 0 : 1;
+
+                                        animate opacity { duration: 220ms; easing: ease-out; }
+                                    }
+                                    Image {
+                                        x: 0;
+                                        y: 0;
+                                        width: parent.width;
+                                        height: parent.height;
+                                        source: person.image;
+                                        image-fit: cover;
+                                        opacity: person.image.width > 0 ? 1 : 0;
+                                        transform-origin: { x: self.width / 2, y: self.height / 2 };
+                                        transform-scale-x: row-touch.has-hover ? 106% : 100%;
+                                        transform-scale-y: row-touch.has-hover ? 106% : 100%;
+
+                                        animate opacity, transform-scale-x, transform-scale-y { duration: 220ms; easing: ease-out; }
+                                    }
+                                }
+
+                                // Name & character
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 3px;
+                                    alignment: center;
+
+                                    Text {
+                                        width: 100%;
+                                        text: person.name;
+                                        font-size: 14px;
+                                        font-weight: 600;
+                                        color: row-touch.has-hover ? Theme.accent-gold : Theme.ink-primary;
+                                        wrap: no-wrap;
+                                        overflow: elide;
+                                        max-lines: 1;
+
+                                        animate color { duration: Theme.anim-hover; easing: ease-out; }
+                                    }
+                                    if person.character != "" : Text {
+                                        width: 100%;
+                                        text: person.character;
+                                        font-size: 12px;
+                                        color: Theme.ink-muted;
+                                        wrap: no-wrap;
+                                        overflow: elide;
+                                        max-lines: 1;
+                                    }
+                                }
+                            }
+
+                            row-touch := TouchArea {
+                                x: 0;
+                                y: 0;
+                                width: 100%;
+                                height: 100%;
+                                mouse-cursor: pointer;
+                                clicked => root.person-clicked(person.id);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

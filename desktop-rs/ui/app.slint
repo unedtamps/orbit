@@ -1,0 +1,1026 @@
+import {
+    Theme,
+    HeroItem,
+    MediaCardItem,
+    ShelfSection,
+    DirectorItem,
+    CastItem,
+    EpisodeItem,
+    LibraryItem,
+    QualityOption,
+    ServerOption,
+    SubtitleOption,
+    SearchPreviewItem,
+    MovieDetail,
+    TVDetail,
+    PersonDetail,
+    ShelfDetail
+} from "theme.slint";
+import { Navbar, SearchPreview } from "navbar.slint";
+import { HomeView } from "home.slint";
+import {
+    MovieDetailView,
+    TVDetailView,
+    PersonDetailView,
+    ShelfBrowseView,
+    SearchResultsView,
+    DirectorsView
+} from "detail.slint";
+import { LibraryView } from "library.slint";
+import { PlayerView } from "player.slint";
+import {
+    SettingsModal,
+    DownloadPickerModal,
+    DeleteWarningModal,
+    CastModal
+} from "modals.slint";
+
+export component AppWindow inherits Window {
+    title: "Orbit";
+    min-width: 960px;
+    min-height: 600px;
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    background: Theme.bg-obsidian;
+    forward-focus: key-scope;
+
+    // ── Shell / navigation ────────────────────────────────────────────────
+    in-out property <string> screen: "home"; // home | movie | tv | person | shelf | search | directors | library | player
+    in-out property <bool> can-go-back: false;
+    in-out property <string> search-text: "";
+    in-out property <bool> search-preview-open: false;
+    in-out property <bool> search-preview-loading: false;
+    in-out property <[SearchPreviewItem]> search-preview-results: [];
+    in-out property <bool> settings-open: false;
+    in-out property <string> person-tab: "films";
+
+    // ── Home ──────────────────────────────────────────────────────────────
+    in-out property <bool> home-loading: false;
+    in-out property <string> home-error: "";
+    in-out property <[HeroItem]> hero-items: [];
+    in-out property <int> hero-index: 0;
+    in-out property <[MediaCardItem]> continue-watching: [];
+    in-out property <[ShelfSection]> shelves: [];
+    in-out property <[DirectorItem]> home-directors: [];
+
+    // ── Details ───────────────────────────────────────────────────────────
+    in-out property <bool> detail-loading: false;
+    in-out property <string> detail-error: "";
+    in-out property <MovieDetail> movie-detail;
+    in-out property <TVDetail> tv-detail;
+    in-out property <PersonDetail> person-detail;
+    in-out property <ShelfDetail> shelf-detail;
+    in-out property <bool> shelf-has-prev: false;
+    in-out property <bool> shelf-has-next: false;
+
+    // ── Search results ────────────────────────────────────────────────────
+    in-out property <string> search-query: "";
+    in-out property <string> search-tab: "all"; // all | films | series | people
+    in-out property <bool> search-loading: false;
+    in-out property <string> search-error: "";
+    in-out property <[SearchPreviewItem]> search-results: [];
+    in-out property <string> search-page-text: "";
+    in-out property <bool> search-has-prev: false;
+    in-out property <bool> search-has-next: false;
+
+    // ── Directors directory ───────────────────────────────────────────────
+    in-out property <bool> directors-loading: false;
+    in-out property <bool> directors-loading-more: false;
+    in-out property <bool> directors-has-more: false;
+    in-out property <string> directors-era: "all"; // all | classic | contemporary
+    in-out property <string> directors-count: "";
+    in-out property <[DirectorItem]> directors: [];
+
+    // ── Library ───────────────────────────────────────────────────────────
+    in-out property <[LibraryItem]> library-items: [];
+    in-out property <string> library-filter: "all"; // all | downloaded | saved | cached | seeding
+    in-out property <string> library-seed-summary: "";
+    in-out property <string> library-seed-kind: "muted"; // gold | secondary | muted
+    in-out property <string> library-storage-summary: "RAM only";
+    in-out property <bool> library-cache-enabled: false;
+    in-out property <bool> library-can-clear: false;
+
+    // ── Modals: delete warning ────────────────────────────────────────────
+    in-out property <bool> delete-modal-open: false;
+    in-out property <string> delete-hash: "";
+    in-out property <string> delete-title: "";
+    in-out property <string> delete-message: "Removed permanently from disk.";
+
+    // ── Modals: cast list ─────────────────────────────────────────────────
+    in-out property <bool> cast-modal-open: false;
+    in-out property <string> cast-modal-title: "";
+    in-out property <[CastItem]> cast-modal-items: [];
+
+    // ── Modals: download picker ───────────────────────────────────────────
+    in-out property <bool> download-picker-open: false;
+    in-out property <bool> download-cache-enabled: false;
+    in-out property <bool> download-loading: false;
+    in-out property <bool> download-unavailable: false;
+    in-out property <string> download-error: "";
+    in-out property <[QualityOption]> download-qualities: [];
+
+    // ── Modals: settings draft ────────────────────────────────────────────
+    in-out property <string> settings-url: "https://orbit.unedotampubolon.com";
+    in-out property <string> settings-usage-text: "RAM only";
+    in-out property <bool> settings-cache-enabled: false;
+    in-out property <int> settings-cache-gb: 0;
+    in-out property <bool> settings-cache-ram-original: true;
+    in-out property <bool> settings-prefetch-next: true;
+    in-out property <bool> settings-hardware-decode: false;
+    in-out property <bool> settings-hardware-decode-original: false;
+    in-out property <bool> settings-seed-enabled: false;
+    in-out property <int> settings-upload-kbps: 0;
+    in-out property <float> settings-seed-ratio: 0;
+    in-out property <int> settings-max-seeds: 3;
+    in-out property <string> settings-status: "";
+    in-out property <string> settings-status-kind: "";
+    in-out property <string> settings-stamp: "";
+
+    // ── Player ────────────────────────────────────────────────────────────
+    in-out property <string> player-title: "";
+    in-out property <image> player-frame;
+    in-out property <bool> player-playing: false;
+    in-out property <bool> player-controls-visible: true;
+    in-out property <float> player-position: 0;
+    in-out property <float> player-duration: 0;
+    in-out property <float> player-buffered: 0;
+    in-out property <string> player-timecode: "00:00";
+    in-out property <float> player-volume: 1;
+    in-out property <bool> player-muted: false;
+    in-out property <bool> player-buffering: false;
+    in-out property <string> player-buffering-status: "";
+    in-out property <string> player-buffering-meta: "";
+    in-out property <float> player-buffering-progress: 0;
+    in-out property <bool> player-buffering-slow: false;
+    in-out property <string> player-error: "";
+    in-out property <string> player-error-meta: "";
+    in-out property <bool> player-has-next-server: false;
+    in-out property <bool> player-stats-visible: false;
+    in-out property <string> player-stats-text: "";
+    in-out property <string> player-notice-text: "";
+    in-out property <string> player-subtitle-cue: "";
+    in-out property <bool> player-subtitle-loading: false;
+    in-out property <string> player-custom-subtitle-name: "";
+    in-out property <bool> player-custom-subtitle-active: false;
+    in-out property <float> player-subtitle-offset: 0;
+    in-out property <float> player-subtitle-size: 20;
+    in-out property <float> player-subtitle-bottom: 108;
+    in-out property <bool> player-subtitle-off: true;
+    in-out property <string> player-cc-label: "CC";
+    in-out property <[SubtitleOption]> player-subtitles: [];
+    in-out property <string> player-speed-label: "1x";
+    in-out property <float> player-speed: 1;
+    in-out property <[ServerOption]> player-servers: [];
+    in-out property <string> player-server-label: "";
+    in-out property <string> player-quality-label: "";
+    in-out property <[string]> player-qualities: [];
+    in-out property <bool> player-fullscreen: false;
+    in-out property <bool> player-is-episode: false;
+    in-out property <bool> player-is-batch: false;
+    in-out property <string> player-season-label: "Season 1";
+    in-out property <[EpisodeItem]> player-episodes: [];
+
+    // ── Callbacks: shell / navigation ─────────────────────────────────────
+    callback back-clicked();
+    callback home-clicked();
+    callback catalog-clicked();
+    callback directors-nav-clicked();
+    callback library-nav-clicked();
+    callback settings-clicked();
+    callback search-changed(text: string);
+    callback search-submitted(text: string);
+    callback search-preview-item-clicked(id: int, media-type: string);
+    callback search-preview-see-all-clicked();
+    callback search-preview-dismissed();
+
+    // ── Callbacks: home ───────────────────────────────────────────────────
+    callback home-retry-clicked();
+    callback home-settings-clicked();
+    callback hero-slide-clicked(index: int);
+    callback hero-play-clicked(id: int);
+    callback hero-details-clicked(id: int);
+    callback continue-watching-clicked(index: int);
+    callback continue-watching-see-all-clicked();
+    callback media-clicked(id: int, media-type: string);
+    callback shelf-see-all-clicked(slug: string);
+    callback director-clicked(id: int);
+    callback directors-see-all-clicked();
+    callback home-scroll-changed(scroll-y: float, viewport-h: float);
+
+    // ── Callbacks: detail / search / directors ────────────────────────────
+    callback detail-retry-clicked();
+    callback movie-play-clicked();
+    callback movie-download-clicked();
+    callback movie-director-clicked(id: int);
+    callback movie-cast-clicked(id: int);
+    callback movie-similar-clicked(id: int);
+    callback movie-scroll-changed(scroll-y: float, viewport-h: float);
+    callback tv-play-season-clicked();
+    callback tv-season-clicked(season: int);
+    callback tv-season-retry-clicked();
+    callback tv-episode-play-clicked(season: int, episode: int);
+    callback tv-cast-clicked(id: int);
+    callback person-tab-changed(tab: string);
+    callback person-credit-clicked(id: int, media-type: string);
+    callback shelf-page-prev-clicked();
+    callback shelf-page-next-clicked();
+    callback search-tab-changed(tab: string);
+    callback search-result-clicked(id: int, media-type: string);
+    callback search-page-prev-clicked();
+    callback search-page-next-clicked();
+    callback directors-era-changed(era: string);
+    callback directors-load-more-clicked();
+
+    // ── Callbacks: library ────────────────────────────────────────────────
+    callback library-filter-changed(filter: string);
+    callback library-play-clicked(info-hash: string);
+    callback library-resume-download-clicked(info-hash: string);
+    callback library-cancel-download-clicked(info-hash: string);
+    callback library-seed-toggle-clicked(info-hash: string);
+    callback library-pin-toggle-clicked(info-hash: string);
+    callback library-clear-cache-clicked();
+    callback library-settings-clicked();
+
+    // ── Callbacks: modals ─────────────────────────────────────────────────
+    callback settings-save-requested();
+    callback settings-cancelled();
+    callback settings-clear-cache-clicked();
+    callback download-quality-selected(quality: string);
+    callback download-picker-cancelled();
+    callback download-retry-clicked();
+    callback delete-confirmed(info-hash: string);
+    callback delete-cancelled();
+    callback cast-modal-opened();
+
+    // ── Callbacks: player ─────────────────────────────────────────────────
+    callback player-back-clicked();
+    callback player-pointer-activity();
+    callback player-play-pause-clicked();
+    callback player-seek-back-clicked();
+    callback player-seek-forward-clicked();
+    callback player-seek-requested(seconds: float);
+    callback player-volume-changed(volume: float);
+    callback player-mute-toggled(muted: bool);
+    callback player-fullscreen-toggled(fullscreen: bool);
+    callback player-stats-toggled(visible: bool);
+    callback player-subtitle-selected(index: int);
+    callback player-subtitle-load-file-clicked();
+    callback player-subtitle-offset-changed(offset: float);
+    callback player-subtitle-size-changed(size: float);
+    callback player-subtitle-position-changed(bottom: float);
+    callback player-speed-selected(rate: float);
+    callback player-speed-step-requested(direction: int);
+    callback player-server-selected(index: int);
+    callback player-quality-selected(quality: string);
+    callback player-episode-selected(season: int, episode: int);
+    callback player-error-next-server-clicked();
+    callback player-error-retry-clicked();
+    callback player-error-back-clicked();
+    callback player-buffering-retry-clicked();
+
+    private property <int> player-idle-ms: 0;
+    private property <int> player-seek-fx-seq: 0;
+    private property <int> player-seek-fx-dir: 0;
+    private property <int> player-close-overlays-seq: 0;
+    private property <bool> player-has-overlays: false;
+    private property <bool> seek-repeat-cooldown: false;
+    private property <bool> search-focused: false;
+    private property <bool> focus-search-pending: false;
+
+    Timer {
+        interval: 180ms;
+        running: root.seek-repeat-cooldown;
+        triggered => {
+            root.seek-repeat-cooldown = false;
+        }
+    }
+
+    function reclaim-key-focus() {
+        if (!key-scope.has-focus
+            && !root.settings-open
+            && !root.delete-modal-open
+            && !root.download-picker-open
+            && !root.cast-modal-open
+            && !root.search-focused) {
+            key-scope.focus();
+        }
+    }
+
+    function wake-player-controls() {
+        if (!root.player-controls-visible) {
+            root.player-controls-visible = true;
+            root.reclaim-key-focus();
+        }
+        root.player-idle-ms = 0;
+    }
+
+    function toggle-fullscreen() {
+        root.player-fullscreen = !root.player-fullscreen;
+        root.player-fullscreen-toggled(root.player-fullscreen);
+    }
+
+    function cancel-delete() {
+        root.delete-modal-open = false;
+        root.delete-hash = "";
+        root.delete-cancelled();
+        key-scope.focus();
+    }
+
+    function cancel-settings() {
+        root.settings-open = false;
+        root.settings-cancelled();
+        key-scope.focus();
+    }
+
+    function cancel-download-picker() {
+        root.download-picker-open = false;
+        root.download-picker-cancelled();
+        key-scope.focus();
+    }
+
+    function cancel-cast-modal() {
+        root.cast-modal-open = false;
+        key-scope.focus();
+    }
+
+    changed screen => {
+        if (root.screen == "player") {
+            root.search-focused = false;
+            root.focus-search-pending = false;
+            root.wake-player-controls();
+            key-scope.focus();
+        } else {
+            root.player-has-overlays = false;
+            root.reclaim-key-focus();
+        }
+    }
+    changed player-playing => {
+        if (!root.player-playing) {
+            root.player-idle-ms = 0;
+            root.player-controls-visible = true;
+        }
+    }
+
+    // Auto-hide player chrome after 2.5s of inactivity during playback.
+    Timer {
+        interval: 500ms;
+        running: root.screen == "player"
+            && root.player-playing
+            && root.player-controls-visible
+            && !root.player-buffering
+            && root.player-error == ""
+            && !root.player-has-overlays
+            && !root.settings-open
+            && !root.download-picker-open
+            && !root.delete-modal-open
+            && !root.cast-modal-open;
+        triggered => {
+            root.player-idle-ms += 500;
+            if (root.player-idle-ms >= 2500) {
+                root.player-controls-visible = false;
+            }
+        }
+    }
+
+    full-screen: root.player-fullscreen;
+
+    key-scope := FocusScope {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+
+        capture-key-pressed(event) => {
+            // Ctrl/Meta+K focuses the navbar search input (intercepts even while typing).
+            if ((event.modifiers.control || event.modifiers.meta)
+                && (event.text == "k" || event.text == "K")) {
+                if (root.screen != "player") {
+                    root.focus-search-pending = true;
+                }
+                return accept;
+            }
+
+            // Escape closes overlays/modals/fullscreen or navigates back (intercepts even while typing).
+            if (event.text == Key.Escape) {
+                if (root.cast-modal-open) {
+                    root.cancel-cast-modal();
+                    return accept;
+                }
+                if (root.delete-modal-open) {
+                    root.cancel-delete();
+                    return accept;
+                }
+                if (root.settings-open) {
+                    root.cancel-settings();
+                    return accept;
+                }
+                if (root.download-picker-open) {
+                    root.cancel-download-picker();
+                    return accept;
+                }
+                if (root.search-preview-open) {
+                    root.search-preview-open = false;
+                    root.search-preview-dismissed();
+                    key-scope.focus();
+                    return accept;
+                }
+                if (root.screen == "player") {
+                    if (root.player-has-overlays) {
+                        root.player-close-overlays-seq += 1;
+                        key-scope.focus();
+                        return accept;
+                    }
+                    if (root.player-fullscreen) {
+                        root.toggle-fullscreen();
+                        key-scope.focus();
+                        return accept;
+                    }
+                    if (root.can-go-back) {
+                        root.player-back-clicked();
+                    }
+                    return accept;
+                }
+                if (root.can-go-back) {
+                    root.back-clicked();
+                    return accept;
+                }
+                return accept;
+            }
+
+            // Let normal text editing (Space, Left/Right arrows, letters) pass through untouched.
+            if (root.search-focused
+                || root.settings-open
+                || root.delete-modal-open
+                || root.download-picker-open
+                || root.cast-modal-open) {
+                return reject;
+            }
+
+            if (root.screen == "player") {
+                if ((event.text == Key.Space || event.text == " ")
+                    && !event.modifiers.control && !event.modifiers.meta && !event.modifiers.alt) {
+                    if (!event.repeat) {
+                        root.wake-player-controls();
+                        root.player-play-pause-clicked();
+                    }
+                    return accept;
+                }
+                if (event.text == Key.LeftArrow
+                    && !event.modifiers.control && !event.modifiers.meta && !event.modifiers.alt) {
+                    if (event.repeat && root.seek-repeat-cooldown) {
+                        return accept;
+                    }
+                    root.wake-player-controls();
+                    root.seek-repeat-cooldown = true;
+                    root.player-seek-fx-dir = -1;
+                    root.player-seek-fx-seq += 1;
+                    root.player-seek-back-clicked();
+                    return accept;
+                }
+                if (event.text == Key.RightArrow
+                    && !event.modifiers.control && !event.modifiers.meta && !event.modifiers.alt) {
+                    if (event.repeat && root.seek-repeat-cooldown) {
+                        return accept;
+                    }
+                    root.wake-player-controls();
+                    root.seek-repeat-cooldown = true;
+                    root.player-seek-fx-dir = 1;
+                    root.player-seek-fx-seq += 1;
+                    root.player-seek-forward-clicked();
+                    return accept;
+                }
+                if ((event.text == "m" || event.text == "M")
+                    && !event.modifiers.control && !event.modifiers.meta && !event.modifiers.alt) {
+                    if (!event.repeat) {
+                        root.wake-player-controls();
+                        root.player-muted = !root.player-muted;
+                        root.player-mute-toggled(root.player-muted);
+                    }
+                    return accept;
+                }
+                if ((event.text == "f" || event.text == "F")
+                    && !event.modifiers.control && !event.modifiers.meta && !event.modifiers.alt) {
+                    if (!event.repeat) {
+                        root.wake-player-controls();
+                        root.toggle-fullscreen();
+                    }
+                    return accept;
+                }
+                if ((event.text == "[" || event.text == Key.OpenBracket)
+                    && !event.modifiers.control && !event.modifiers.meta) {
+                    root.wake-player-controls();
+                    root.player-speed-step-requested(-1);
+                    return accept;
+                }
+                if ((event.text == "]" || event.text == Key.CloseBracket)
+                    && !event.modifiers.control && !event.modifiers.meta) {
+                    root.wake-player-controls();
+                    root.player-speed-step-requested(1);
+                    return accept;
+                }
+            }
+            return reject;
+        }
+
+        // ── Main shell (navbar + routed screen) ───────────────────────────
+        if root.screen != "player" : Rectangle {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+            background: Theme.bg-obsidian;
+
+            VerticalLayout {
+                x: 0;
+                y: 0;
+                width: 100%;
+                height: 100%;
+
+                Navbar {
+                    can-go-back: root.can-go-back;
+                    active-link: root.screen == "directors" ? "directors" : root.screen == "library" ? "library" : "catalog";
+                    search-text: root.search-text;
+                    settings-open: root.settings-open;
+                    focus-search-pending: root.focus-search-pending;
+
+                    search-focus-changed(focused) => {
+                        root.search-focused = focused;
+                    }
+                    search-focus-consumed => {
+                        root.focus-search-pending = false;
+                    }
+                    back-clicked => root.back-clicked();
+                    home-clicked => root.home-clicked();
+                    catalog-clicked => root.catalog-clicked();
+                    directors-clicked => root.directors-nav-clicked();
+                    library-clicked => root.library-nav-clicked();
+                    settings-clicked => {
+                        root.settings-open = true;
+                        root.settings-clicked();
+                    }
+                    search-changed(text) => {
+                        root.search-text = text;
+                        root.search-changed(text);
+                    }
+                    search-submitted(text) => {
+                        root.search-text = text;
+                        root.search-submitted(text);
+                    }
+                }
+
+                Rectangle {
+                    width: 100%;
+                    vertical-stretch: 1;
+                    background: Theme.bg-obsidian;
+                    clip: true;
+
+                    if root.screen == "home" : HomeView {
+                        x: 0;
+                        y: 0;
+                        width: 100%;
+                        height: 100%;
+                        loading: root.home-loading;
+                        error: root.home-error;
+                        overlay-open: root.settings-open || root.delete-modal-open || root.download-picker-open || root.cast-modal-open || root.search-preview-open;
+                        hero-items: root.hero-items;
+                        hero-index: root.hero-index;
+                        continue-watching: root.continue-watching;
+                        shelves: root.shelves;
+                        directors: root.home-directors;
+
+                        retry-clicked => root.home-retry-clicked();
+                        settings-clicked => root.home-settings-clicked();
+                        hero-slide-clicked(index) => {
+                            root.hero-index = index;
+                            root.hero-slide-clicked(index);
+                        }
+                        hero-play-clicked(id) => root.hero-play-clicked(id);
+                        hero-details-clicked(id) => root.hero-details-clicked(id);
+                        continue-watching-clicked(index) => root.continue-watching-clicked(index);
+                        continue-watching-see-all-clicked => root.continue-watching-see-all-clicked();
+                        media-clicked(id, media-type) => root.media-clicked(id, media-type);
+                        shelf-see-all-clicked(slug) => root.shelf-see-all-clicked(slug);
+                        director-clicked(id) => root.director-clicked(id);
+                        directors-see-all-clicked => root.directors-see-all-clicked();
+                        scroll-changed(sy, vh) => root.home-scroll-changed(sy, vh);
+                    }
+
+                    if root.screen == "movie" : MovieDetailView {
+                        x: 0;
+                        y: 0;
+                        width: 100%;
+                        height: 100%;
+                        loading: root.detail-loading;
+                        error: root.detail-error;
+                        detail: root.movie-detail;
+
+                        play-clicked => root.movie-play-clicked();
+                        download-clicked => root.movie-download-clicked();
+                        director-clicked(id) => root.movie-director-clicked(id);
+                        cast-all-clicked => {
+                            root.cast-modal-title = root.movie-detail.title;
+                            root.cast-modal-items = root.movie-detail.cast;
+                            root.cast-modal-open = true;
+                            root.cast-modal-opened();
+                        }
+                        similar-clicked(id) => root.movie-similar-clicked(id);
+                        scroll-changed(sy, vh) => root.movie-scroll-changed(sy, vh);
+                        retry-clicked => root.detail-retry-clicked();
+                    }
+
+                    if root.screen == "tv" : TVDetailView {
+                        x: 0;
+                        y: 0;
+                        width: 100%;
+                        height: 100%;
+                        loading: root.detail-loading;
+                        error: root.detail-error;
+                        detail: root.tv-detail;
+
+                        play-season-clicked => root.tv-play-season-clicked();
+                        season-clicked(season) => root.tv-season-clicked(season);
+                        season-retry-clicked => root.tv-season-retry-clicked();
+                        episode-play-clicked(season, episode) => root.tv-episode-play-clicked(season, episode);
+                        cast-all-clicked => {
+                            root.cast-modal-title = root.tv-detail.title;
+                            root.cast-modal-items = root.tv-detail.cast;
+                            root.cast-modal-open = true;
+                            root.cast-modal-opened();
+                        }
+                        retry-clicked => root.detail-retry-clicked();
+                    }
+
+                    if root.screen == "person" : PersonDetailView {
+                        x: 0;
+                        y: 0;
+                        width: 100%;
+                        height: 100%;
+                        loading: root.detail-loading;
+                        error: root.detail-error;
+                        detail: root.person-detail;
+                        tab: root.person-tab;
+
+                        person-tab-changed(tab) => {
+                            root.person-tab = tab;
+                            root.person-tab-changed(tab);
+                        }
+                        credit-clicked(id, media-type) => root.person-credit-clicked(id, media-type);
+                        retry-clicked => root.detail-retry-clicked();
+                    }
+
+                    if root.screen == "shelf" : ShelfBrowseView {
+                        x: 0;
+                        y: 0;
+                        width: 100%;
+                        height: 100%;
+                        loading: root.detail-loading;
+                        error: root.detail-error;
+                        detail: root.shelf-detail;
+                        has-prev: root.shelf-has-prev;
+                        has-next: root.shelf-has-next;
+
+                        media-clicked(id, media-type) => root.media-clicked(id, media-type);
+                        prev-page-clicked => root.shelf-page-prev-clicked();
+                        next-page-clicked => root.shelf-page-next-clicked();
+                        retry-clicked => root.detail-retry-clicked();
+                    }
+
+                    if root.screen == "search" : SearchResultsView {
+                        x: 0;
+                        y: 0;
+                        width: 100%;
+                        height: 100%;
+                        loading: root.search-loading;
+                        error: root.search-error;
+                        query: root.search-query;
+                        tab: root.search-tab;
+                        results: root.search-results;
+                        page-text: root.search-page-text;
+                        has-prev: root.search-has-prev;
+                        has-next: root.search-has-next;
+
+                        tab-changed(tab) => {
+                            root.search-tab = tab;
+                            root.search-tab-changed(tab);
+                        }
+                        result-clicked(id, media-type) => root.search-result-clicked(id, media-type);
+                        prev-page-clicked => root.search-page-prev-clicked();
+                        next-page-clicked => root.search-page-next-clicked();
+                    }
+
+                    if root.screen == "directors" : DirectorsView {
+                        x: 0;
+                        y: 0;
+                        width: 100%;
+                        height: 100%;
+                        loading: root.directors-loading;
+                        loading-more: root.directors-loading-more;
+                        has-more: root.directors-has-more;
+                        era: root.directors-era;
+                        count-text: root.directors-count;
+                        directors: root.directors;
+
+                        era-changed(era) => {
+                            root.directors-era = era;
+                            root.directors-era-changed(era);
+                        }
+                        director-clicked(id) => root.director-clicked(id);
+                        load-more-clicked => root.directors-load-more-clicked();
+                    }
+
+                    if root.screen == "library" : LibraryView {
+                        x: 0;
+                        y: 0;
+                        width: 100%;
+                        height: 100%;
+                        items: root.library-items;
+                        filter: root.library-filter;
+                        seed-summary: root.library-seed-summary;
+                        seed-kind: root.library-seed-kind;
+                        storage-summary: root.library-storage-summary;
+                        cache-enabled: root.library-cache-enabled;
+                        can-clear: root.library-can-clear;
+
+                        filter-changed(filter) => {
+                            root.library-filter = filter;
+                            root.library-filter-changed(filter);
+                        }
+                        play-clicked(info-hash) => root.library-play-clicked(info-hash);
+                        resume-download-clicked(info-hash) => root.library-resume-download-clicked(info-hash);
+                        cancel-download-clicked(info-hash) => root.library-cancel-download-clicked(info-hash);
+                        seed-toggle-clicked(info-hash) => root.library-seed-toggle-clicked(info-hash);
+                        pin-toggle-clicked(info-hash) => root.library-pin-toggle-clicked(info-hash);
+                        clear-cache-clicked => root.library-clear-cache-clicked();
+                        settings-clicked => root.library-settings-clicked();
+                        delete-requested(info-hash, title, size-text) => {
+                            root.delete-hash = info-hash;
+                            root.delete-title = title != "" ? title : info-hash;
+                            root.delete-message = size-text != "" ? (size-text + " will be removed from disk.") : "Removed permanently from disk.";
+                            root.delete-modal-open = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        // ── Full-screen player ────────────────────────────────────────────
+        if root.screen == "player" : PlayerView {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+
+            seek-fx-seq: root.player-seek-fx-seq;
+            seek-fx-dir: root.player-seek-fx-dir;
+            close-overlays-seq: root.player-close-overlays-seq;
+            frame: root.player-frame;
+            title: root.player-title;
+            playing: root.player-playing;
+            controls-visible: root.player-controls-visible;
+            position: root.player-position;
+            duration: root.player-duration;
+            buffered: root.player-buffered;
+            timecode: root.player-timecode;
+            volume: root.player-volume;
+            muted: root.player-muted;
+            buffering: root.player-buffering;
+            buffering-status: root.player-buffering-status;
+            buffering-meta: root.player-buffering-meta;
+            buffering-progress: root.player-buffering-progress;
+            buffering-slow: root.player-buffering-slow;
+            error: root.player-error;
+            error-meta: root.player-error-meta;
+            has-next-server: root.player-has-next-server;
+            stats-visible: root.player-stats-visible;
+            stats-text: root.player-stats-text;
+            notice-text: root.player-notice-text;
+            subtitle-cue: root.player-subtitle-cue;
+            subtitle-loading: root.player-subtitle-loading;
+            custom-subtitle-name: root.player-custom-subtitle-name;
+            custom-subtitle-active: root.player-custom-subtitle-active;
+            subtitle-offset: root.player-subtitle-offset;
+            subtitle-size: root.player-subtitle-size;
+            subtitle-bottom: root.player-subtitle-bottom;
+            subtitle-off: root.player-subtitle-off;
+            cc-label: root.player-cc-label;
+            subtitles: root.player-subtitles;
+            speed-label: root.player-speed-label;
+            speed: root.player-speed;
+            servers: root.player-servers;
+            server-label: root.player-server-label;
+            quality-label: root.player-quality-label;
+            qualities: root.player-qualities;
+            fullscreen: root.player-fullscreen;
+            is-episode: root.player-is-episode;
+            is-batch: root.player-is-batch;
+            season-label: root.player-season-label;
+            episodes: root.player-episodes;
+
+            back-clicked => root.player-back-clicked();
+            pointer-activity => {
+                root.wake-player-controls();
+                root.player-pointer-activity();
+            }
+            play-pause-clicked => {
+                root.wake-player-controls();
+                root.player-play-pause-clicked();
+            }
+            seek-back-clicked => {
+                root.wake-player-controls();
+                root.player-seek-back-clicked();
+            }
+            seek-forward-clicked => {
+                root.wake-player-controls();
+                root.player-seek-forward-clicked();
+            }
+            seek-requested(seconds) => {
+                root.wake-player-controls();
+                root.player-position = seconds;
+                root.player-seek-requested(seconds);
+            }
+            volume-changed(volume) => {
+                root.wake-player-controls();
+                root.player-volume = volume;
+                root.player-volume-changed(volume);
+            }
+            mute-toggled(muted) => {
+                root.wake-player-controls();
+                root.player-muted = muted;
+                root.player-mute-toggled(muted);
+            }
+            fullscreen-toggled(fullscreen) => {
+                root.wake-player-controls();
+                root.player-fullscreen = fullscreen;
+                root.player-fullscreen-toggled(fullscreen);
+            }
+            stats-toggled(visible) => {
+                root.wake-player-controls();
+                root.player-stats-visible = visible;
+                root.player-stats-toggled(visible);
+            }
+            subtitle-load-file-clicked => {
+                root.wake-player-controls();
+                root.player-subtitle-load-file-clicked();
+            }
+            subtitle-selected(index) => {
+                root.wake-player-controls();
+                root.player-subtitle-selected(index);
+            }
+            subtitle-offset-changed(offset) => {
+                root.wake-player-controls();
+                root.player-subtitle-offset = offset;
+                root.player-subtitle-offset-changed(offset);
+            }
+            subtitle-size-changed(size) => {
+                root.wake-player-controls();
+                root.player-subtitle-size = size;
+                root.player-subtitle-size-changed(size);
+            }
+            subtitle-position-changed(bottom) => {
+                root.wake-player-controls();
+                root.player-subtitle-bottom = bottom;
+                root.player-subtitle-position-changed(bottom);
+            }
+            speed-selected(rate) => {
+                root.wake-player-controls();
+                root.player-speed-selected(rate);
+            }
+            server-selected(index) => {
+                root.wake-player-controls();
+                root.player-server-selected(index);
+            }
+            quality-selected(quality) => {
+                root.wake-player-controls();
+                root.player-quality-selected(quality);
+            }
+            episode-selected(season, episode) => {
+                root.wake-player-controls();
+                root.player-episode-selected(season, episode);
+            }
+            error-next-server-clicked => {
+                root.reclaim-key-focus();
+                root.player-error-next-server-clicked();
+            }
+            error-retry-clicked => {
+                root.reclaim-key-focus();
+                root.player-error-retry-clicked();
+            }
+            error-back-clicked => root.player-error-back-clicked();
+            buffering-retry-clicked => {
+                root.reclaim-key-focus();
+                root.player-buffering-retry-clicked();
+            }
+            overlays-changed(open) => {
+                root.player-has-overlays = open;
+            }
+        }
+
+        // ── Search preview dropdown (above shell, below modals) ───────────
+        if root.search-preview-open && root.screen != "player" : SearchPreview {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+            loading: root.search-preview-loading;
+            results: root.search-preview-results;
+
+            item-clicked(id, media-type) => {
+                root.search-preview-open = false;
+                root.search-preview-item-clicked(id, media-type);
+                key-scope.focus();
+            }
+            see-all-clicked => {
+                root.search-preview-open = false;
+                root.search-preview-see-all-clicked();
+                key-scope.focus();
+            }
+            dismissed => {
+                root.search-preview-open = false;
+                root.search-preview-dismissed();
+                key-scope.focus();
+            }
+        }
+
+        // ── Settings modal ────────────────────────────────────────────────
+        if root.settings-open : SettingsModal {
+            url: root.settings-url;
+            cache-usage: root.settings-usage-text;
+            cache-enabled: root.settings-cache-enabled;
+            cache-gb: root.settings-cache-gb;
+            cache-ram-original: root.settings-cache-ram-original;
+            prefetch-next: root.settings-prefetch-next;
+            hardware-decode: root.settings-hardware-decode;
+            hardware-decode-original: root.settings-hardware-decode-original;
+            seed-enabled: root.settings-seed-enabled;
+            upload-kbps: root.settings-upload-kbps;
+            seed-ratio: root.settings-seed-ratio;
+            max-seeds: root.settings-max-seeds;
+            status: root.settings-status;
+            status-kind: root.settings-status-kind;
+            stamp: root.settings-stamp;
+
+            url-changed(text) => { root.settings-url = text; }
+            cache-gb-changed(gb) => { root.settings-cache-gb = gb; }
+            prefetch-next-toggled(checked) => { root.settings-prefetch-next = checked; }
+            hardware-decode-toggled(checked) => { root.settings-hardware-decode = checked; }
+            seed-enabled-toggled(checked) => { root.settings-seed-enabled = checked; }
+            upload-kbps-changed(kbps) => { root.settings-upload-kbps = kbps; }
+            seed-ratio-changed(ratio) => { root.settings-seed-ratio = ratio; }
+            max-seeds-changed(count) => { root.settings-max-seeds = count; }
+            clear-cache-clicked => root.settings-clear-cache-clicked();
+            cancelled => root.cancel-settings();
+            save-requested => {
+                root.settings-save-requested();
+            }
+        }
+
+        // ── Download quality picker modal ─────────────────────────────────
+        if root.download-picker-open : DownloadPickerModal {
+            cache-enabled: root.download-cache-enabled;
+            loading: root.download-loading;
+            unavailable: root.download-unavailable;
+            error-text: root.download-error;
+            qualities: root.download-qualities;
+
+            closed => root.cancel-download-picker();
+            settings-clicked => {
+                root.download-picker-open = false;
+                root.settings-open = true;
+                root.settings-clicked();
+            }
+            retry-clicked => root.download-retry-clicked();
+            quality-selected(quality) => {
+                root.download-picker-open = false;
+                root.download-quality-selected(quality);
+                key-scope.focus();
+            }
+        }
+
+        // ── Delete warning modal ──────────────────────────────────────────
+        if root.delete-modal-open : DeleteWarningModal {
+            title: root.delete-title;
+            message: root.delete-message;
+
+            cancelled => root.cancel-delete();
+            confirmed => {
+                root.delete-modal-open = false;
+                root.delete-confirmed(root.delete-hash);
+                root.delete-hash = "";
+                key-scope.focus();
+            }
+        }
+
+        // ── Cast modal ────────────────────────────────────────────────────
+        if root.cast-modal-open : CastModal {
+            title: root.cast-modal-title;
+            cast: root.cast-modal-items;
+
+            closed => root.cancel-cast-modal();
+            person-clicked(id) => {
+                root.cast-modal-open = false;
+                root.movie-cast-clicked(id);
+                key-scope.focus();
+            }
+        }
+    }
+}

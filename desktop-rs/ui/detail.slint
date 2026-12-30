@@ -1,0 +1,1896 @@
+import { ScrollView } from "std-widgets.slint";
+import {
+    Theme,
+    MovieDetail,
+    TVDetail,
+    PersonDetail,
+    ShelfDetail,
+    MediaCardItem,
+    CastItem,
+    EpisodeItem,
+    DirectorItem,
+    SearchPreviewItem
+} from "theme.slint";
+import {
+    MediaCard,
+    SearchResultCard,
+    DirectorCard,
+    Spinner,
+    PlayButton,
+    DownloadButton,
+    EditorialButton,
+    CompactButton,
+    LinkButton
+} from "components.slint";
+
+component PosterGrid inherits Rectangle {
+    in property <[MediaCardItem]> items: [];
+    callback media-clicked(id: int, media-type: string);
+
+    private property <length> gap: 18px;
+    private property <length> min-card-w: 160px;
+    private property <int> cols: min(10, max(2, floor((root.width + root.gap) / (root.min-card-w + root.gap))));
+    private property <length> card-w: max(120px, floor(((root.width - (root.cols - 1) * root.gap - 2px) / root.cols) / 1px) * 1px);
+
+    height: grid.preferred-height;
+    background: transparent;
+
+    grid := FlexboxLayout {
+        width: 100%;
+        flex-wrap: wrap;
+        spacing-horizontal: root.gap;
+        spacing-vertical: 26px;
+        alignment: start;
+
+        for item in root.items : MediaCard {
+            card-width: root.card-w;
+            item: item;
+            clicked => root.media-clicked(item.id, item.media-type);
+        }
+    }
+}
+
+component ResultGrid inherits Rectangle {
+    in property <[SearchPreviewItem]> items: [];
+    callback result-clicked(id: int, media-type: string);
+
+    private property <length> gap: 18px;
+    private property <length> min-card-w: 168px;
+    private property <int> cols: min(10, max(2, floor((root.width + root.gap) / (root.min-card-w + root.gap))));
+    private property <length> card-w: max(120px, floor(((root.width - (root.cols - 1) * root.gap - 2px) / root.cols) / 1px) * 1px);
+
+    height: grid.preferred-height;
+    background: transparent;
+
+    grid := FlexboxLayout {
+        width: 100%;
+        flex-wrap: wrap;
+        spacing-horizontal: root.gap;
+        spacing-vertical: 26px;
+        alignment: start;
+
+        for item in root.items : SearchResultCard {
+            card-width: root.card-w;
+            item: item;
+            clicked => root.result-clicked(item.id, item.media-type);
+        }
+    }
+}
+
+component DirectorGrid inherits Rectangle {
+    in property <[DirectorItem]> directors: [];
+    callback director-clicked(id: int);
+
+    private property <length> gap: 20px;
+    private property <length> min-card-w: 170px;
+    private property <int> cols: min(10, max(2, floor((root.width + root.gap) / (root.min-card-w + root.gap))));
+    private property <length> card-w: max(120px, floor(((root.width - (root.cols - 1) * root.gap - 2px) / root.cols) / 1px) * 1px);
+
+    height: grid.preferred-height;
+    background: transparent;
+
+    grid := FlexboxLayout {
+        width: 100%;
+        flex-wrap: wrap;
+        spacing-horizontal: root.gap;
+        spacing-vertical: 28px;
+        alignment: start;
+
+        for d in root.directors : DirectorCard {
+            card-width: root.card-w;
+            item: d;
+            clicked => root.director-clicked(d.id);
+        }
+    }
+}
+
+component CastAvatarCircle inherits Rectangle {
+    in property <CastItem> person;
+    in property <length> avatar-size: 40px;
+    in property <bool> hovered: false;
+
+    width: root.avatar-size;
+    height: root.avatar-size;
+    border-radius: root.avatar-size / 2;
+    background: Theme.bg-obsidian;
+    border-width: 2px;
+    border-color: root.hovered ? Theme.accent-gold : Theme.bg-obsidian;
+    transform-origin: { x: self.width / 2, y: self.height / 2 };
+    transform-scale-x: root.hovered ? 106% : 100%;
+    transform-scale-y: root.hovered ? 106% : 100%;
+
+    animate border-color, transform-scale-x, transform-scale-y { duration: Theme.anim-hover; easing: ease-out; }
+
+    Rectangle {
+        x: 2px;
+        y: 2px;
+        width: parent.width - 4px;
+        height: parent.height - 4px;
+        border-radius: self.width / 2;
+        background: Theme.bg-raised;
+        border-width: 1px;
+        border-color: root.hovered ? #f5f5f559 : #ffffff24;
+        clip: true;
+
+        animate border-color { duration: Theme.anim-hover; easing: ease-out; }
+
+        Text {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            text: root.person.initials;
+            font-size: 12px;
+            font-weight: 700;
+            color: Theme.ink-secondary;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            opacity: root.person.image.width > 0 ? 0 : 1;
+
+            animate opacity { duration: 220ms; easing: ease-out; }
+        }
+        Image {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            source: root.person.image;
+            image-fit: cover;
+            opacity: root.person.image.width > 0 ? 1 : 0;
+
+            animate opacity { duration: 220ms; easing: ease-out; }
+        }
+    }
+}
+
+component CastStrip inherits HorizontalLayout {
+    in property <[CastItem]> cast: [];
+    callback open-all-clicked();
+
+    private property <int> visible-count: min(5, root.cast.length);
+    private property <int> extra-count: max(0, root.cast.length - 5);
+    private property <length> circle-size: 40px;
+    private property <length> step: 28px;
+    private property <length> stack-width: root.visible-count > 0
+        ? (root.visible-count - 1) * root.step + root.circle-size + (root.extra-count > 0 ? root.step : 0px)
+        : 0px;
+
+    height: root.circle-size + 4px;
+    spacing: 8px;
+    cross-axis-alignment: center;
+    alignment: start;
+
+    // Overlapping circular avatar stack (top 5 + optional +N badge)
+    stack := Rectangle {
+        width: root.stack-width;
+        height: root.circle-size + 4px;
+        background: transparent;
+
+        for person[idx] in root.cast : Rectangle {
+            visible: idx < 5;
+            x: idx * root.step;
+            y: av-touch.has-hover ? 0px : 2px;
+            width: idx < 5 ? root.circle-size : 0px;
+            height: idx < 5 ? root.circle-size : 0px;
+            background: transparent;
+
+            animate y { duration: Theme.anim-fast; easing: ease-out; }
+
+            CastAvatarCircle {
+                x: 0;
+                y: 0;
+                person: person;
+                avatar-size: root.circle-size;
+                hovered: av-touch.has-hover;
+            }
+
+            av-touch := TouchArea {
+                x: 0;
+                y: 0;
+                width: 100%;
+                height: 100%;
+                mouse-cursor: pointer;
+                clicked => root.open-all-clicked();
+            }
+        }
+
+        if root.extra-count > 0 : Rectangle {
+            x: root.visible-count * root.step;
+            y: more-touch.has-hover ? 0px : 2px;
+            width: root.circle-size;
+            height: root.circle-size;
+            border-radius: root.circle-size / 2;
+            background: Theme.bg-obsidian;
+            border-width: 2px;
+            border-color: more-touch.has-hover ? Theme.accent-gold : Theme.bg-obsidian;
+            transform-origin: { x: self.width / 2, y: self.height / 2 };
+            transform-scale-x: more-touch.has-hover ? 106% : 100%;
+            transform-scale-y: more-touch.has-hover ? 106% : 100%;
+
+            animate y { duration: Theme.anim-fast; easing: ease-out; }
+            animate border-color, transform-scale-x, transform-scale-y { duration: Theme.anim-hover; easing: ease-out; }
+
+            Rectangle {
+                x: 2px;
+                y: 2px;
+                width: parent.width - 4px;
+                height: parent.height - 4px;
+                border-radius: self.width / 2;
+                background: more-touch.has-hover ? Theme.bg-surface-hover : Theme.bg-raised;
+                border-width: 1px;
+                border-color: more-touch.has-hover ? Theme.border-strong : #ffffff24;
+
+                animate background, border-color { duration: Theme.anim-hover; easing: ease-out; }
+
+                Text {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    text: "+" + root.extra-count;
+                    font-size: 12px;
+                    font-weight: 700;
+                    color: Theme.ink-primary;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            more-touch := TouchArea {
+                x: 0;
+                y: 0;
+                width: 100%;
+                height: 100%;
+                mouse-cursor: pointer;
+                clicked => root.open-all-clicked();
+            }
+        }
+    }
+
+    // Arrow-only button to open full cast modal
+    arrow-btn := Rectangle {
+        width: 28px;
+        height: 28px;
+        border-radius: 14px;
+        background: arrow-touch.has-hover ? #ffffff1a : transparent;
+
+        animate background { duration: Theme.anim-hover; easing: ease-out; }
+
+        Text {
+            x: arrow-touch.has-hover ? 3px : 0px;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            text: "→";
+            font-size: 16px;
+            color: arrow-touch.has-hover ? Theme.accent-gold : Theme.ink-secondary;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+
+            animate x, color { duration: Theme.anim-hover; easing: ease-out; }
+        }
+
+        arrow-touch := TouchArea {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+            mouse-cursor: pointer;
+            clicked => root.open-all-clicked();
+        }
+    }
+}
+
+component Pagination inherits HorizontalLayout {
+    in property <string> page-text: "";
+    in property <bool> has-prev: false;
+    in property <bool> has-next: false;
+    callback prev-clicked();
+    callback next-clicked();
+
+    width: 100%;
+    alignment: center;
+    spacing: 14px;
+    padding-top: 14px;
+
+    if root.has-prev : CompactButton {
+        text: "PREV";
+        clicked => root.prev-clicked();
+    }
+    Text {
+        text: root.page-text;
+        font-size: 12px;
+        font-weight: 700;
+        color: Theme.ink-secondary;
+        vertical-alignment: center;
+    }
+    if root.has-next : CompactButton {
+        text: "NEXT";
+        clicked => root.next-clicked();
+    }
+}
+
+component EpisodeRow inherits Rectangle {
+    in property <EpisodeItem> ep;
+    callback play-clicked();
+
+    function pad2(n: int) -> string {
+        if n < 10 {
+            return "0" + n;
+        }
+        return "" + n;
+    }
+
+    height: 100px;
+    border-radius: Theme.card-radius;
+    border-width: 1px;
+    background: touch.has-hover ? Theme.bg-surface-hover : Theme.bg-surface;
+    border-color: touch.has-hover ? Theme.border-strong : Theme.border-hairline;
+
+    animate background, border-color { duration: Theme.anim-hover; easing: ease-out; }
+
+    // Left gold accent bar growing symmetrically on hover
+    Rectangle {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        width: 2px;
+        height: touch.has-hover ? parent.height - 20px : 0px;
+        border-radius: 1px;
+        background: Theme.accent-gold;
+
+        animate height { duration: 180ms; easing: ease-out; }
+    }
+
+    touch := TouchArea {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        mouse-cursor: pointer;
+        clicked => root.play-clicked();
+    }
+
+    HorizontalLayout {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 16px;
+        cross-axis-alignment: center;
+
+        // 136 x 76 still
+        Rectangle {
+            width: 136px;
+            height: 76px;
+            background: Theme.bg-true-black;
+            border-radius: Theme.card-radius;
+            clip: true;
+
+            Image {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                source: root.ep.image;
+                image-fit: cover;
+                opacity: root.ep.image.width > 0 ? 1 : 0;
+                transform-origin: { x: self.width / 2, y: self.height / 2 };
+                transform-scale-x: touch.has-hover ? 104.5% : 100%;
+                transform-scale-y: touch.has-hover ? 104.5% : 100%;
+
+                animate opacity, transform-scale-x, transform-scale-y { duration: 220ms; easing: ease-out; }
+            }
+            if root.ep.watched || root.ep.progress > 0 : Rectangle {
+                x: 0;
+                y: parent.height - 3px;
+                width: parent.width;
+                height: 3px;
+                background: #ffffff29;
+
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    height: 3px;
+                    width: parent.width * (root.ep.watched ? 1 : min(1, max(0, root.ep.progress)));
+                    background: root.ep.watched ? Theme.accent-green : Theme.accent-gold;
+
+                    animate width { duration: 220ms; easing: ease-out; }
+                    animate background { duration: Theme.anim-hover; easing: ease-out; }
+                }
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 4px;
+
+            HorizontalLayout {
+                width: 100%;
+                spacing: 10px;
+                cross-axis-alignment: center;
+
+                Text {
+                    text: pad2(root.ep.episode);
+                    font-size: 12px;
+                    font-weight: 700;
+                    color: Theme.ink-muted;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: root.ep.title;
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: touch.has-hover ? Theme.accent-gold : Theme.ink-primary;
+                    horizontal-stretch: 1;
+                    wrap: no-wrap;
+                    overflow: elide;
+                    max-lines: 1;
+
+                    animate color { duration: Theme.anim-hover; easing: ease-out; }
+                }
+                if root.ep.watched : Text {
+                    text: "Watched";
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Theme.accent-green;
+                    vertical-alignment: center;
+                }
+                if !root.ep.watched && root.ep.progress > 0 && root.ep.progress-label != "" : Text {
+                    text: root.ep.progress-label;
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Theme.accent-gold;
+                    vertical-alignment: center;
+                }
+                if root.ep.runtime != "" : Text {
+                    text: root.ep.runtime;
+                    font-size: 12px;
+                    color: Theme.ink-secondary;
+                    vertical-alignment: center;
+                }
+            }
+            if root.ep.overview != "" : Text {
+                width: 100%;
+                text: root.ep.overview;
+                font-size: 14px;
+                line-height-factor: 1.38;
+                color: Theme.ink-secondary;
+                wrap: word-wrap;
+                overflow: elide;
+                max-lines: 2;
+            }
+        }
+
+        PlayButton {
+            text: root.ep.progress > 0 && !root.ep.watched ? "RESUME" : "PLAY";
+            compact: true;
+            clicked => root.play-clicked();
+        }
+    }
+}
+
+// ── Movie Detail ─────────────────────────────────────────────────────────────
+
+export component MovieDetailView inherits Rectangle {
+    in property <bool> loading: false;
+    in property <string> error: "";
+    in property <MovieDetail> detail;
+
+    callback play-clicked();
+    callback download-clicked();
+    callback director-clicked(id: int);
+    callback cast-all-clicked();
+    callback retry-clicked();
+    callback similar-clicked(id: int);
+    callback scroll-changed(scroll-y: float, viewport-h: float);
+
+    background: Theme.bg-obsidian;
+
+    private property <length> hero-h: min(640px, max(470px, root.height * 0.78));
+    private property <bool> watched-complete: root.detail.watched-ratio >= 0.95;
+    private property <length> last-reported-scroll-y: -9999px;
+
+    if root.loading : Rectangle {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        background: Theme.bg-obsidian;
+
+        Spinner {
+            x: (parent.width - 28px) / 2;
+            y: (parent.height - 28px) / 2;
+            size: 28px;
+        }
+    }
+
+    if !root.loading && root.error != "" : Rectangle {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        background: Theme.bg-obsidian;
+
+        VerticalLayout {
+            width: 100%;
+            height: 100%;
+            alignment: center;
+            padding: 36px;
+            spacing: 14px;
+
+            Text {
+                text: "Unable to load film";
+                font-size: 16px;
+                font-weight: 600;
+                color: Theme.ink-primary;
+                horizontal-alignment: center;
+            }
+            HorizontalLayout {
+                alignment: center;
+                EditorialButton {
+                    text: "RETRY";
+                    primary: true;
+                    clicked => root.retry-clicked();
+                }
+            }
+        }
+    }
+
+    if !root.loading && root.error == "" : movie-scroll := ScrollView {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        vertical-scrollbar-policy: always-off;
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.width;
+        scrolled => {
+            if (abs(self.content-y - root.last-reported-scroll-y) >= 120px || self.content-y == 0px) {
+                root.last-reported-scroll-y = self.content-y;
+                root.scroll-changed(-self.content-y / 1px, root.height / 1px);
+            }
+        }
+
+        VerticalLayout {
+            width: 100%;
+            alignment: start;
+
+            Rectangle {
+                width: 100%;
+                height: root.hero-h;
+                background: Theme.bg-true-black;
+                clip: true;
+
+                Image {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.detail.backdrop;
+                    image-fit: cover;
+                    opacity: root.detail.backdrop.width > 0 ? 1 : 0;
+
+                    animate opacity { duration: 360ms; easing: ease-out; }
+                }
+                // Vertical cinema scrim
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    background: @linear-gradient(180deg, #0000005c 0%, #000000a3 56%, #0a0a0a 100%);
+                }
+                // Left editorial reading scrim
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    background: @linear-gradient(90deg, #000000e6 0%, #0000007a 54%, #0000001a 100%);
+                }
+
+                HorizontalLayout {
+                    x: Theme.edge-gutter;
+                    y: 0;
+                    width: parent.width - 72px;
+                    height: parent.height;
+                    padding-top: 36px;
+                    padding-bottom: 36px;
+                    spacing: 32px;
+                    cross-axis-alignment: end;
+
+                    // Poster 188 x 282
+                    Rectangle {
+                        width: 188px;
+                        height: 282px;
+                        background: Theme.bg-surface;
+                        border-width: 1px;
+                        border-color: Theme.border-strong;
+                        border-radius: Theme.card-radius;
+                        clip: true;
+
+                        Image {
+                            x: 0;
+                            y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            source: root.detail.poster;
+                            image-fit: cover;
+                            opacity: root.detail.poster.width > 0 ? 1 : 0;
+
+                            animate opacity { duration: 240ms; easing: ease-out; }
+                        }
+                        if root.detail.watched-ratio > 0 : Rectangle {
+                            x: 0;
+                            y: parent.height - 3px;
+                            width: parent.width;
+                            height: 3px;
+                            background: #ffffff29;
+
+                            Rectangle {
+                                x: 0;
+                                y: 0;
+                                height: 3px;
+                                width: parent.width * min(1, max(0, root.detail.watched-ratio));
+                                background: root.watched-complete ? Theme.accent-green : Theme.accent-gold;
+
+                                animate width { duration: 240ms; easing: ease-out; }
+                                animate background { duration: Theme.anim-hover; easing: ease-out; }
+                            }
+                        }
+                    }
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        max-width: 760px;
+                        spacing: 12px;
+
+                        Text {
+                            width: 100%;
+                            text: root.detail.title;
+                            font-size: 40px;
+                            font-weight: 700;
+                            letter-spacing: -0.7px;
+                            line-height-factor: 0.98;
+                            color: Theme.ink-primary;
+                            wrap: word-wrap;
+                            overflow: elide;
+                            max-lines: 2;
+                        }
+
+                        FlexboxLayout {
+                            width: 100%;
+                            flex-wrap: wrap;
+                            spacing-horizontal: 12px;
+                            spacing-vertical: 8px;
+                            cross-axis-alignment: center;
+
+                            if root.detail.year != "" : Text {
+                                text: root.detail.year;
+                                font-size: 13px;
+                                font-weight: 600;
+                                color: Theme.ink-primary;
+                            }
+                            if root.detail.year != "" && root.detail.runtime != "" : Text {
+                                text: "·";
+                                font-size: 13px;
+                                color: #f5f5f580;
+                            }
+                            if root.detail.runtime != "" : Text {
+                                text: root.detail.runtime;
+                                font-size: 13px;
+                                color: Theme.ink-secondary;
+                            }
+                            if (root.detail.year != "" || root.detail.runtime != "") && root.detail.rating != "" : Text {
+                                text: "·";
+                                font-size: 13px;
+                                color: #f5f5f580;
+                            }
+                            if root.detail.rating != "" : Text {
+                                text: "★ " + root.detail.rating;
+                                font-size: 13px;
+                                font-weight: 700;
+                                color: Theme.ink-primary;
+                            }
+                            if root.detail.genres.length > 0 && (root.detail.year != "" || root.detail.runtime != "" || root.detail.rating != "") : Text {
+                                text: "·";
+                                font-size: 13px;
+                                color: #f5f5f580;
+                                vertical-alignment: center;
+                            }
+                            for g[idx] in root.detail.genres : HorizontalLayout {
+                                spacing: 12px;
+                                cross-axis-alignment: center;
+                                alignment: start;
+
+                                if idx > 0 : Text {
+                                    text: "·";
+                                    font-size: 13px;
+                                    color: #f5f5f580;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: g;
+                                    font-size: 13px;
+                                    color: Theme.ink-secondary;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+
+                        if root.detail.director-name != "" : HorizontalLayout {
+                            spacing: 6px;
+                            cross-axis-alignment: center;
+                            alignment: start;
+
+                            Text {
+                                text: "Directed by";
+                                font-size: 13px;
+                                color: Theme.ink-muted;
+                                vertical-alignment: center;
+                            }
+                            LinkButton {
+                                text: root.detail.director-name;
+                                strong: true;
+                                clicked => root.director-clicked(root.detail.director-id);
+                            }
+                        }
+
+                        if root.detail.cast.length > 0 : CastStrip {
+                            cast: root.detail.cast;
+                            open-all-clicked => root.cast-all-clicked();
+                        }
+
+                        if root.detail.tagline != "" : Text {
+                            width: 100%;
+                            text: root.detail.tagline;
+                            font-size: 13px;
+                            font-italic: true;
+                            color: #f5f5f59e;
+                            wrap: no-wrap;
+                            overflow: elide;
+                            max-lines: 1;
+                        }
+
+                        if root.detail.overview != "" : Text {
+                            width: 100%;
+                            text: root.detail.overview;
+                            font-size: 14px;
+                            line-height-factor: 1.38;
+                            color: Theme.ink-secondary;
+                            wrap: word-wrap;
+                            overflow: elide;
+                            max-lines: 4;
+                        }
+
+                        VerticalLayout {
+                            padding-top: 6px;
+                            spacing: 10px;
+
+                            HorizontalLayout {
+                                spacing: 10px;
+                                cross-axis-alignment: center;
+                                alignment: start;
+
+                                PlayButton {
+                                    text: root.detail.play-label != "" ? root.detail.play-label : "PLAY";
+                                    clicked => root.play-clicked();
+                                }
+                                DownloadButton {
+                                    text: root.detail.download-label != "" ? root.detail.download-label : "DOWNLOAD";
+                                    kind: root.detail.download-kind;
+                                    clicked => root.download-clicked();
+                                }
+                            }
+
+                            if root.detail.watched-ratio > 0 : HorizontalLayout {
+                                spacing: 12px;
+                                cross-axis-alignment: center;
+                                alignment: start;
+
+                                Rectangle {
+                                    width: 220px;
+                                    height: 2px;
+                                    background: #f5f5f529;
+
+                                    Rectangle {
+                                        x: 0;
+                                        y: 0;
+                                        height: 2px;
+                                        width: parent.width * (root.watched-complete ? 1 : min(1, max(0, root.detail.watched-ratio)));
+                                        background: root.watched-complete ? Theme.accent-green : Theme.accent-gold;
+
+                                        animate width { duration: 240ms; easing: ease-out; }
+                                        animate background { duration: Theme.anim-hover; easing: ease-out; }
+                                    }
+                                }
+                                Text {
+                                    text: root.detail.watched-text;
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    letter-spacing: 0.3px;
+                                    color: root.watched-complete ? Theme.accent-green : Theme.ink-secondary;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if root.detail.similar.length > 0 : VerticalLayout {
+                width: 100%;
+                padding-top: 28px;
+                padding-left: Theme.edge-gutter;
+                padding-right: Theme.edge-gutter;
+                padding-bottom: 48px;
+                spacing: 14px;
+
+                Rectangle {
+                    width: 100%;
+                    height: 1px;
+                    background: Theme.border-hairline;
+                }
+                Text {
+                    text: "More Like This";
+                    font-size: 20px;
+                    font-weight: 600;
+                    letter-spacing: 0px;
+                    color: Theme.ink-primary;
+                }
+                Flickable {
+                    width: 100%;
+                    height: 296px;
+                    content-width: 72px + root.detail.similar.length * (156px + 16px);
+                    content-height: self.height;
+                    interactive: true;
+                    horizontal-stretch: 0;
+
+                    HorizontalLayout {
+                        x: Theme.edge-gutter;
+                        y: 0;
+                        width: root.detail.similar.length * (156px + 16px);
+                        height: parent.height;
+                        spacing: 16px;
+                        padding-bottom: 10px;
+
+                        for item in root.detail.similar : MediaCard {
+                            card-width: 156px;
+                            item: item;
+                            clicked => root.similar-clicked(item.id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ── TV Detail ────────────────────────────────────────────────────────────────
+
+export component TVDetailView inherits Rectangle {
+    in property <bool> loading: false;
+    in property <string> error: "";
+    in property <TVDetail> detail;
+
+    callback play-season-clicked();
+    callback season-clicked(season: int);
+    callback season-retry-clicked();
+    callback episode-play-clicked(season: int, episode: int);
+    callback cast-all-clicked();
+    callback retry-clicked();
+
+    background: Theme.bg-obsidian;
+
+    private property <length> hero-h: min(620px, max(450px, root.height * 0.74));
+
+    if root.loading : Rectangle {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        background: Theme.bg-obsidian;
+
+        Spinner {
+            x: (parent.width - 28px) / 2;
+            y: (parent.height - 28px) / 2;
+            size: 28px;
+        }
+    }
+
+    if !root.loading && root.error != "" : Rectangle {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        background: Theme.bg-obsidian;
+
+        VerticalLayout {
+            width: 100%;
+            height: 100%;
+            alignment: center;
+            padding: 36px;
+            spacing: 14px;
+
+            Text {
+                text: "Unable to load series";
+                font-size: 16px;
+                font-weight: 600;
+                color: Theme.ink-primary;
+                horizontal-alignment: center;
+            }
+            HorizontalLayout {
+                alignment: center;
+                EditorialButton {
+                    text: "RETRY";
+                    primary: true;
+                    clicked => root.retry-clicked();
+                }
+            }
+        }
+    }
+
+    if !root.loading && root.error == "" : ScrollView {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        vertical-scrollbar-policy: always-off;
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.width;
+
+        VerticalLayout {
+            width: 100%;
+            alignment: start;
+
+            Rectangle {
+                width: 100%;
+                height: root.hero-h;
+                background: Theme.bg-true-black;
+                clip: true;
+
+                Image {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.detail.backdrop;
+                    image-fit: cover;
+                    opacity: root.detail.backdrop.width > 0 ? 1 : 0;
+
+                    animate opacity { duration: 360ms; easing: ease-out; }
+                }
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    background: @linear-gradient(180deg, #0000005c 0%, #000000a3 56%, #0a0a0a 100%);
+                }
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    background: @linear-gradient(90deg, #000000e6 0%, #0000007a 54%, #0000001a 100%);
+                }
+
+                HorizontalLayout {
+                    x: Theme.edge-gutter;
+                    y: 0;
+                    width: parent.width - 72px;
+                    height: parent.height;
+                    padding-top: 36px;
+                    padding-bottom: 36px;
+                    spacing: 32px;
+                    cross-axis-alignment: end;
+
+                    Rectangle {
+                        width: 188px;
+                        height: 282px;
+                        background: Theme.bg-surface;
+                        border-width: 1px;
+                        border-color: Theme.border-strong;
+                        border-radius: Theme.card-radius;
+                        clip: true;
+
+                        Image {
+                            x: 0;
+                            y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            source: root.detail.poster;
+                            image-fit: cover;
+                            opacity: root.detail.poster.width > 0 ? 1 : 0;
+
+                            animate opacity { duration: 240ms; easing: ease-out; }
+                        }
+                    }
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        max-width: 760px;
+                        spacing: 12px;
+
+                        Text {
+                            width: 100%;
+                            text: root.detail.title;
+                            font-size: 40px;
+                            font-weight: 700;
+                            letter-spacing: -0.7px;
+                            line-height-factor: 0.98;
+                            color: Theme.ink-primary;
+                            wrap: word-wrap;
+                            overflow: elide;
+                            max-lines: 2;
+                        }
+
+                        FlexboxLayout {
+                            width: 100%;
+                            flex-wrap: wrap;
+                            spacing-horizontal: 12px;
+                            spacing-vertical: 8px;
+                            cross-axis-alignment: center;
+
+                            if root.detail.year != "" : Text {
+                                text: root.detail.year;
+                                font-size: 13px;
+                                font-weight: 600;
+                                color: Theme.ink-primary;
+                            }
+                            if root.detail.year != "" && root.detail.seasons-label != "" : Text {
+                                text: "·";
+                                font-size: 13px;
+                                color: #f5f5f580;
+                            }
+                            if root.detail.seasons-label != "" : Text {
+                                text: root.detail.seasons-label;
+                                font-size: 13px;
+                                color: Theme.ink-secondary;
+                            }
+                            if (root.detail.year != "" || root.detail.seasons-label != "") && root.detail.rating != "" : Text {
+                                text: "·";
+                                font-size: 13px;
+                                color: #f5f5f580;
+                            }
+                            if root.detail.rating != "" : Text {
+                                text: "★ " + root.detail.rating;
+                                font-size: 13px;
+                                font-weight: 700;
+                                color: Theme.ink-primary;
+                            }
+                            if root.detail.genres.length > 0 && (root.detail.year != "" || root.detail.seasons-label != "" || root.detail.rating != "") : Text {
+                                text: "·";
+                                font-size: 13px;
+                                color: #f5f5f580;
+                                vertical-alignment: center;
+                            }
+                            for g[idx] in root.detail.genres : HorizontalLayout {
+                                spacing: 12px;
+                                cross-axis-alignment: center;
+                                alignment: start;
+
+                                if idx > 0 : Text {
+                                    text: "·";
+                                    font-size: 13px;
+                                    color: #f5f5f580;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: g;
+                                    font-size: 13px;
+                                    color: Theme.ink-secondary;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+
+                        if root.detail.cast.length > 0 : CastStrip {
+                            cast: root.detail.cast;
+                            open-all-clicked => root.cast-all-clicked();
+                        }
+
+                        if root.detail.tagline != "" : Text {
+                            width: 100%;
+                            text: root.detail.tagline;
+                            font-size: 13px;
+                            font-italic: true;
+                            color: #f5f5f59e;
+                            wrap: no-wrap;
+                            overflow: elide;
+                            max-lines: 1;
+                        }
+
+                        if root.detail.overview != "" : Text {
+                            width: 100%;
+                            text: root.detail.overview;
+                            font-size: 14px;
+                            line-height-factor: 1.38;
+                            color: Theme.ink-secondary;
+                            wrap: word-wrap;
+                            overflow: elide;
+                            max-lines: 4;
+                        }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                width: 100%;
+                padding-top: 28px;
+                padding-left: Theme.edge-gutter;
+                padding-right: Theme.edge-gutter;
+                padding-bottom: 52px;
+                spacing: 28px;
+
+                // Season header + tabs
+                VerticalLayout {
+                    width: 100%;
+                    spacing: 12px;
+
+                    HorizontalLayout {
+                        width: 100%;
+                        alignment: space-between;
+                        cross-axis-alignment: end;
+                        padding-bottom: 12px;
+
+                        Text {
+                            text: root.detail.season-heading != "" ? root.detail.season-heading : ("Season " + root.detail.selected-season);
+                            font-size: 22px;
+                            font-weight: 600;
+                            color: Theme.ink-primary;
+                        }
+                        if !root.detail.season-loading && root.detail.season-error == "" && root.detail.episodes.length > 0 : PlayButton {
+                            text: "PLAY SEASON";
+                            clicked => root.play-season-clicked();
+                        }
+                    }
+                    Rectangle {
+                        width: 100%;
+                        height: 1px;
+                        background: Theme.border-hairline;
+                    }
+
+                    Flickable {
+                        width: 100%;
+                        height: 34px;
+                        content-width: max(self.width, root.detail.seasons.length * 68px);
+                        content-height: self.height;
+                        interactive: true;
+                        horizontal-stretch: 0;
+
+                        HorizontalLayout {
+                            x: 0;
+                            y: 0;
+                            width: root.detail.seasons.length * 68px;
+                            height: parent.height;
+                            spacing: 8px;
+                            alignment: start;
+
+                            for s in root.detail.seasons : CompactButton {
+                                text: s.label;
+                                active: s.season == root.detail.selected-season;
+                                clicked => root.season-clicked(s.season);
+                            }
+                        }
+                    }
+                }
+
+                // Episode rows
+                if root.detail.season-loading : Rectangle {
+                    width: 100%;
+                    height: 120px;
+                    background: transparent;
+
+                    Spinner {
+                        x: (parent.width - 28px) / 2;
+                        y: (parent.height - 28px) / 2;
+                        size: 28px;
+                    }
+                }
+                if !root.detail.season-loading && root.detail.season-error != "" : HorizontalLayout {
+                    width: 100%;
+                    spacing: 14px;
+                    cross-axis-alignment: center;
+                    alignment: start;
+
+                    Text {
+                        text: "Unable to load episodes.";
+                        font-size: 14px;
+                        color: Theme.ink-secondary;
+                        vertical-alignment: center;
+                    }
+                    CompactButton {
+                        text: "RETRY";
+                        clicked => root.season-retry-clicked();
+                    }
+                }
+                if !root.detail.season-loading && root.detail.season-error == "" && root.detail.episodes.length == 0 : Text {
+                    text: "No episodes available.";
+                    font-size: 13px;
+                    color: Theme.ink-muted;
+                }
+                if !root.detail.season-loading && root.detail.season-error == "" && root.detail.episodes.length > 0 : VerticalLayout {
+                    width: 100%;
+                    spacing: 8px;
+
+                    for ep in root.detail.episodes : EpisodeRow {
+                        ep: ep;
+                        play-clicked => root.episode-play-clicked(ep.season, ep.episode);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ── Person / Director Detail ─────────────────────────────────────────────────
+
+export component PersonDetailView inherits Rectangle {
+    in property <bool> loading: false;
+    in property <string> error: "";
+    in property <PersonDetail> detail;
+    in property <string> tab: "films"; // films | series | directing
+
+    callback person-tab-changed(tab: string);
+    callback credit-clicked(id: int, media-type: string);
+    callback retry-clicked();
+
+    background: Theme.bg-obsidian;
+
+    if root.loading : Rectangle {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        background: Theme.bg-obsidian;
+
+        Spinner {
+            x: (parent.width - 28px) / 2;
+            y: (parent.height - 28px) / 2;
+            size: 28px;
+        }
+    }
+
+    if !root.loading && root.error != "" : Rectangle {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        background: Theme.bg-obsidian;
+
+        VerticalLayout {
+            width: 100%;
+            height: 100%;
+            alignment: center;
+            padding: 36px;
+            spacing: 14px;
+
+            Text {
+                text: "Unable to load filmography";
+                font-size: 16px;
+                font-weight: 600;
+                color: Theme.ink-primary;
+                horizontal-alignment: center;
+            }
+            HorizontalLayout {
+                alignment: center;
+                EditorialButton {
+                    text: "RETRY";
+                    primary: true;
+                    clicked => root.retry-clicked();
+                }
+            }
+        }
+    }
+
+    if !root.loading && root.error == "" : ScrollView {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        vertical-scrollbar-policy: always-off;
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.width;
+
+        VerticalLayout {
+            width: 100%;
+            alignment: start;
+            padding-top: 36px;
+            padding-left: Theme.edge-gutter;
+            padding-right: Theme.edge-gutter;
+            padding-bottom: 56px;
+            spacing: 32px;
+
+            HorizontalLayout {
+                width: 100%;
+                spacing: 32px;
+                cross-axis-alignment: start;
+
+                Rectangle {
+                    width: 190px;
+                    height: 266px;
+                    background: Theme.bg-surface;
+                    border-width: 1px;
+                    border-color: Theme.border-hairline;
+                    border-radius: Theme.card-radius;
+                    clip: true;
+
+                    Text {
+                        x: 12px;
+                        y: 12px;
+                        width: parent.width - 24px;
+                        height: parent.height - 24px;
+                        text: root.detail.name;
+                        font-size: 14px;
+                        color: Theme.ink-muted;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                        opacity: root.detail.image.width > 0 ? 0 : 1;
+
+                        animate opacity { duration: 240ms; easing: ease-out; }
+                    }
+                    Image {
+                        x: 0;
+                        y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        source: root.detail.image;
+                        image-fit: cover;
+                        opacity: root.detail.image.width > 0 ? 1 : 0;
+
+                        animate opacity { duration: 240ms; easing: ease-out; }
+                    }
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 10px;
+
+                    Text {
+                        width: 100%;
+                        text: root.detail.name;
+                        font-size: 36px;
+                        font-weight: 700;
+                        letter-spacing: -0.6px;
+                        color: Theme.ink-primary;
+                        wrap: word-wrap;
+                        max-lines: 2;
+                    }
+                    if root.detail.meta != "" : Text {
+                        width: 100%;
+                        text: root.detail.meta;
+                        font-size: 12px;
+                        color: Theme.ink-muted;
+                        wrap: word-wrap;
+                    }
+                    if root.detail.biography != "" : Text {
+                        width: 100%;
+                        max-width: 760px;
+                        text: root.detail.biography;
+                        font-size: 14px;
+                        line-height-factor: 1.38;
+                        color: Theme.ink-secondary;
+                        wrap: word-wrap;
+                        overflow: elide;
+                        max-lines: 8;
+                    }
+                }
+            }
+
+            if root.detail.is-director : VerticalLayout {
+                width: 100%;
+                spacing: 24px;
+
+                Rectangle {
+                    width: 100%;
+                    height: 1px;
+                    background: Theme.border-hairline;
+                }
+                Text {
+                    text: root.detail.films-label != "" ? root.detail.films-label : "Films";
+                    font-size: 22px;
+                    font-weight: 600;
+                    color: Theme.ink-primary;
+                }
+                if root.detail.films.length == 0 : Text {
+                    text: "No credits.";
+                    font-size: 13px;
+                    color: Theme.ink-muted;
+                }
+                if root.detail.films.length > 0 : PosterGrid {
+                    width: 100%;
+                    items: root.detail.films;
+                    media-clicked(id, media-type) => root.credit-clicked(id, media-type);
+                }
+            }
+
+            if !root.detail.is-director : VerticalLayout {
+                width: 100%;
+                spacing: 24px;
+
+                HorizontalLayout {
+                    width: 100%;
+                    spacing: 10px;
+                    padding-bottom: 12px;
+                    alignment: start;
+
+                    CompactButton {
+                        text: root.detail.films-label != "" ? root.detail.films-label : "FILMS";
+                        active: root.tab == "films";
+                        clicked => root.person-tab-changed("films");
+                    }
+                    CompactButton {
+                        text: root.detail.series-label != "" ? root.detail.series-label : "SERIES";
+                        active: root.tab == "series";
+                        clicked => root.person-tab-changed("series");
+                    }
+                    if root.detail.directing.length > 0 : CompactButton {
+                        text: root.detail.directing-label != "" ? root.detail.directing-label : "DIRECTING";
+                        active: root.tab == "directing";
+                        clicked => root.person-tab-changed("directing");
+                    }
+                }
+                Rectangle {
+                    width: 100%;
+                    height: 1px;
+                    background: Theme.border-hairline;
+                }
+
+                if root.tab == "series" : VerticalLayout {
+                    width: 100%;
+                    if root.detail.series.length == 0 : Text {
+                        text: "No credits.";
+                        font-size: 13px;
+                        color: Theme.ink-muted;
+                    }
+                    if root.detail.series.length > 0 : PosterGrid {
+                        width: 100%;
+                        items: root.detail.series;
+                        media-clicked(id, media-type) => root.credit-clicked(id, media-type);
+                    }
+                }
+                if root.tab == "directing" : VerticalLayout {
+                    width: 100%;
+                    if root.detail.directing.length == 0 : Text {
+                        text: "No credits.";
+                        font-size: 13px;
+                        color: Theme.ink-muted;
+                    }
+                    if root.detail.directing.length > 0 : PosterGrid {
+                        width: 100%;
+                        items: root.detail.directing;
+                        media-clicked(id, media-type) => root.credit-clicked(id, media-type);
+                    }
+                }
+                if root.tab != "series" && root.tab != "directing" : VerticalLayout {
+                    width: 100%;
+                    if root.detail.films.length == 0 : Text {
+                        text: "No credits.";
+                        font-size: 13px;
+                        color: Theme.ink-muted;
+                    }
+                    if root.detail.films.length > 0 : PosterGrid {
+                        width: 100%;
+                        items: root.detail.films;
+                        media-clicked(id, media-type) => root.credit-clicked(id, media-type);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ── Shelf Browse Grid ────────────────────────────────────────────────────────
+
+export component ShelfBrowseView inherits Rectangle {
+    in property <bool> loading: false;
+    in property <string> error: "";
+    in property <ShelfDetail> detail;
+    in property <bool> has-prev: false;
+    in property <bool> has-next: false;
+
+    callback media-clicked(id: int, media-type: string);
+    callback prev-page-clicked();
+    callback next-page-clicked();
+    callback retry-clicked();
+
+    background: Theme.bg-obsidian;
+
+    if root.loading : Rectangle {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        background: Theme.bg-obsidian;
+
+        Spinner {
+            x: (parent.width - 28px) / 2;
+            y: (parent.height - 28px) / 2;
+            size: 28px;
+        }
+    }
+
+    if !root.loading && root.error != "" : Rectangle {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        background: Theme.bg-obsidian;
+
+        VerticalLayout {
+            width: 100%;
+            height: 100%;
+            alignment: center;
+            padding: 36px;
+            spacing: 14px;
+
+            Text {
+                text: "Unable to load titles.";
+                font-size: 15px;
+                color: Theme.accent-red;
+                horizontal-alignment: center;
+            }
+            HorizontalLayout {
+                alignment: center;
+                EditorialButton {
+                    text: "RETRY";
+                    clicked => root.retry-clicked();
+                }
+            }
+        }
+    }
+
+    if !root.loading && root.error == "" : ScrollView {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        vertical-scrollbar-policy: always-off;
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.width;
+
+        VerticalLayout {
+            width: 100%;
+            alignment: start;
+            padding-top: 32px;
+            padding-left: Theme.edge-gutter;
+            padding-right: Theme.edge-gutter;
+            padding-bottom: 48px;
+            spacing: 24px;
+
+            HorizontalLayout {
+                width: 100%;
+                alignment: space-between;
+                cross-axis-alignment: end;
+                padding-bottom: 14px;
+
+                Text {
+                    text: root.detail.title;
+                    font-size: 28px;
+                    font-weight: 700;
+                    letter-spacing: -0.4px;
+                    color: Theme.ink-primary;
+                }
+                if root.detail.page-text != "" : Text {
+                    text: root.detail.page-text;
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Theme.ink-muted;
+                    vertical-alignment: center;
+                }
+            }
+            Rectangle {
+                width: 100%;
+                height: 1px;
+                background: Theme.border-hairline;
+            }
+
+            if root.detail.items.length == 0 : Text {
+                text: "No titles found.";
+                font-size: 13px;
+                color: Theme.ink-muted;
+            }
+            if root.detail.items.length > 0 : PosterGrid {
+                width: 100%;
+                items: root.detail.items;
+                media-clicked(id, media-type) => root.media-clicked(id, media-type);
+            }
+
+            if root.has-prev || root.has-next : Pagination {
+                page-text: root.detail.page-text;
+                has-prev: root.has-prev;
+                has-next: root.has-next;
+                prev-clicked => root.prev-page-clicked();
+                next-clicked => root.next-page-clicked();
+            }
+        }
+    }
+}
+
+// ── Full Search Results ──────────────────────────────────────────────────────
+
+export component SearchResultsView inherits Rectangle {
+    in property <bool> loading: false;
+    in property <string> error: "";
+    in property <string> query: "";
+    in property <string> tab: "all"; // all | films | series | actors | directors | artists
+    in property <[SearchPreviewItem]> results: [];
+    in property <string> page-text: "";
+    in property <bool> has-prev: false;
+    in property <bool> has-next: false;
+
+    callback tab-changed(tab: string);
+    callback result-clicked(id: int, media-type: string);
+    callback prev-page-clicked();
+    callback next-page-clicked();
+
+    background: Theme.bg-obsidian;
+
+    ScrollView {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        vertical-scrollbar-policy: always-off;
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.width;
+
+        VerticalLayout {
+            width: 100%;
+            alignment: start;
+            padding-top: 32px;
+            padding-left: Theme.edge-gutter;
+            padding-right: Theme.edge-gutter;
+            padding-bottom: 48px;
+            spacing: 22px;
+
+            HorizontalLayout {
+                width: 100%;
+                vertical-stretch: 0;
+                padding-bottom: 14px;
+                alignment: start;
+
+                Text {
+                    text: "“" + root.query + "”";
+                    font-size: 28px;
+                    font-weight: 700;
+                    letter-spacing: -0.4px;
+                    color: Theme.ink-primary;
+                }
+            }
+            Rectangle {
+                width: 100%;
+                height: 1px;
+                background: Theme.border-hairline;
+            }
+
+            FlexboxLayout {
+                width: 100%;
+                vertical-stretch: 0;
+                flex-wrap: wrap;
+                spacing-horizontal: 8px;
+                spacing-vertical: 8px;
+                alignment: start;
+
+                CompactButton {
+                    text: "ALL";
+                    active: root.tab == "all";
+                    clicked => root.tab-changed("all");
+                }
+                CompactButton {
+                    text: "FILMS";
+                    active: root.tab == "films";
+                    clicked => root.tab-changed("films");
+                }
+                CompactButton {
+                    text: "SERIES";
+                    active: root.tab == "series";
+                    clicked => root.tab-changed("series");
+                }
+                CompactButton {
+                    text: "ACTORS";
+                    active: root.tab == "actors";
+                    clicked => root.tab-changed("actors");
+                }
+                CompactButton {
+                    text: "DIRECTORS";
+                    active: root.tab == "directors";
+                    clicked => root.tab-changed("directors");
+                }
+                CompactButton {
+                    text: "ARTISTS";
+                    active: root.tab == "artists";
+                    clicked => root.tab-changed("artists");
+                }
+            }
+
+            if root.loading : Rectangle {
+                width: 100%;
+                height: 120px;
+                background: transparent;
+
+                Spinner {
+                    x: (parent.width - 28px) / 2;
+                    y: (parent.height - 28px) / 2;
+                    size: 28px;
+                }
+            }
+            if !root.loading && root.error != "" : Text {
+                text: "Search unavailable.";
+                font-size: 13px;
+                color: Theme.accent-red;
+            }
+            if !root.loading && root.error == "" && root.results.length == 0 : Text {
+                text: "No results.";
+                font-size: 13px;
+                color: Theme.ink-muted;
+            }
+            if !root.loading && root.error == "" && root.results.length > 0 : ResultGrid {
+                width: 100%;
+                items: root.results;
+                result-clicked(id, media-type) => root.result-clicked(id, media-type);
+            }
+
+            if !root.loading && root.error == "" && root.results.length > 0 && (root.has-prev || root.has-next) : Pagination {
+                page-text: root.page-text;
+                has-prev: root.has-prev;
+                has-next: root.has-next;
+                prev-clicked => root.prev-page-clicked();
+                next-clicked => root.next-page-clicked();
+            }
+        }
+    }
+}
+
+// ── Directors Directory ──────────────────────────────────────────────────────
+
+export component DirectorsView inherits Rectangle {
+    in property <bool> loading: false;
+    in property <bool> loading-more: false;
+    in property <bool> has-more: false;
+    in property <string> era: "all"; // all | classic | contemporary
+    in property <string> count-text: "";
+    in property <[DirectorItem]> directors: [];
+
+    callback era-changed(era: string);
+    callback director-clicked(id: int);
+    callback load-more-clicked();
+
+    background: Theme.bg-obsidian;
+
+    ScrollView {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        vertical-scrollbar-policy: always-off;
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.width;
+
+        VerticalLayout {
+            width: 100%;
+            alignment: start;
+            padding-top: 32px;
+            padding-left: Theme.edge-gutter;
+            padding-right: Theme.edge-gutter;
+            padding-bottom: 52px;
+            spacing: 22px;
+
+            HorizontalLayout {
+                width: 100%;
+                alignment: space-between;
+                cross-axis-alignment: end;
+                padding-bottom: 14px;
+
+                HorizontalLayout {
+                    spacing: 12px;
+                    cross-axis-alignment: end;
+                    alignment: start;
+
+                    Text {
+                        text: "Directors";
+                        font-size: 28px;
+                        font-weight: 700;
+                        letter-spacing: -0.4px;
+                        color: Theme.ink-primary;
+                    }
+                    if root.count-text != "" : Text {
+                        text: root.count-text;
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: Theme.ink-secondary;
+                        vertical-alignment: center;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+                    alignment: start;
+
+                    CompactButton {
+                        text: "ALL";
+                        active: root.era == "all" || root.era == "";
+                        clicked => root.era-changed("all");
+                    }
+                    CompactButton {
+                        text: "CLASSICS";
+                        active: root.era == "classic";
+                        clicked => root.era-changed("classic");
+                    }
+                    CompactButton {
+                        text: "CONTEMPORARY";
+                        active: root.era == "contemporary";
+                        clicked => root.era-changed("contemporary");
+                    }
+                }
+            }
+            Rectangle {
+                width: 100%;
+                height: 1px;
+                background: Theme.border-hairline;
+            }
+
+            if root.loading && root.directors.length == 0 : Rectangle {
+                width: 100%;
+                height: 120px;
+                background: transparent;
+
+                Spinner {
+                    x: (parent.width - 28px) / 2;
+                    y: (parent.height - 28px) / 2;
+                    size: 28px;
+                }
+            }
+            if !root.loading && root.directors.length == 0 : Text {
+                text: root.era == "all" || root.era == "" ? "No directors available." : "No directors in this era.";
+                font-size: 13px;
+                color: Theme.ink-muted;
+            }
+            if root.directors.length > 0 : DirectorGrid {
+                width: 100%;
+                directors: root.directors;
+                director-clicked(id) => root.director-clicked(id);
+            }
+
+            if root.has-more || root.loading-more : HorizontalLayout {
+                width: 100%;
+                alignment: center;
+                padding-top: 12px;
+
+                if root.loading-more : Spinner {
+                    size: 24px;
+                }
+                if !root.loading-more : EditorialButton {
+                    text: "LOAD MORE";
+                    clicked => root.load-more-clicked();
+                }
+            }
+        }
+    }
+}

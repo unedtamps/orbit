@@ -1,0 +1,2235 @@
+import { ScrollView } from "std-widgets.slint";
+import {
+    Theme,
+    EpisodeItem,
+    SubtitleOption,
+    ServerOption
+} from "theme.slint";
+import {
+    Spinner,
+    IconClose,
+    IconPlay,
+    IconPause,
+    IconSeekBack,
+    IconSeekForward,
+    IconVolume,
+    IconMute,
+    IconFullscreen,
+    IconChevronLeft,
+    IconChevronRight,
+    EditorialButton,
+    CompactButton,
+    TagBadge
+} from "components.slint";
+
+component ScrubRail inherits Rectangle {
+    in property <float> position: 0;
+    in property <float> duration: 0;
+    in property <float> buffered: 0;
+    callback seek-requested(seconds: float);
+
+    function frac-at(mx: length) -> float {
+        if (root.width > 12px) {
+            return min(1, max(0, ((mx / 1px) - 6) / ((root.width / 1px) - 12)));
+        }
+        return 0.0;
+    }
+
+    height: 18px;
+    background: transparent;
+
+    private property <float> frac: root.duration > 0 ? min(1, max(0, root.position / root.duration)) : 0;
+    private property <float> buf-frac: min(1, max(0, root.buffered));
+    private property <bool> dragging: false;
+    private property <float> drag-frac: 0.0;
+    private property <float> shown-frac: root.dragging ? root.drag-frac : root.frac;
+
+    Rectangle {
+        x: 6px;
+        y: (parent.height - 3px) / 2;
+        width: parent.width - 12px;
+        height: 3px;
+        border-radius: 1.5px;
+        background: #ffffff29;
+
+        Rectangle {
+            x: 0;
+            y: 0;
+            height: 3px;
+            width: parent.width * root.buf-frac;
+            border-radius: 1.5px;
+            background: #ffffff47;
+        }
+        Rectangle {
+            x: 0;
+            y: 0;
+            height: 3px;
+            width: parent.width * root.shown-frac;
+            border-radius: 1.5px;
+            background: Theme.accent-gold;
+        }
+        Rectangle {
+            x: max(0px, parent.width * root.shown-frac - 4px);
+            y: -2.5px;
+            width: 8px;
+            height: 8px;
+            border-radius: 4px;
+            background: Theme.accent-gold;
+        }
+    }
+    touch := TouchArea {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        mouse-cursor: pointer;
+        moved => {
+            if (self.pressed) {
+                root.dragging = true;
+                root.drag-frac = root.frac-at(self.mouse-x);
+            }
+        }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                root.dragging = true;
+                root.drag-frac = root.frac-at(self.mouse-x);
+            } else if (event.kind == PointerEventKind.up) {
+                root.dragging = false;
+                if (root.duration > 0 && root.width > 12px) {
+                    root.seek-requested(root.drag-frac * root.duration);
+                }
+            }
+        }
+    }
+}
+
+component VolumeSlider inherits Rectangle {
+    in property <float> volume: 1;
+    in property <bool> muted: false;
+    callback volume-changed(volume: float);
+
+    function value-at(mx: length) -> float {
+        if (root.width > 8px) {
+            return min(1, max(0, ((mx / 1px) - 4) / ((root.width / 1px) - 8)));
+        }
+        return 0.0;
+    }
+
+    function emit-at(mx: length, force: bool) {
+        if (root.width > 8px) {
+            let v = root.value-at(mx);
+            let delta = abs(v - root.last-emitted);
+            if (root.last-emitted < 0 || delta >= 0.02 || (force && delta >= 0.001)) {
+                root.last-emitted = v;
+                root.volume-changed(v);
+            }
+        }
+    }
+
+    width: 84px;
+    height: 18px;
+    background: transparent;
+
+    private property <float> frac: root.muted ? 0 : min(1, max(0, root.volume));
+    private property <float> last-emitted: -1.0;
+
+    Rectangle {
+        x: 4px;
+        y: 8px;
+        width: parent.width - 8px;
+        height: 2px;
+        border-radius: 1px;
+        background: #ffffff33;
+
+        Rectangle {
+            x: 0;
+            y: 0;
+            height: 2px;
+            width: parent.width * root.frac;
+            border-radius: 1px;
+            background: Theme.ink-primary;
+        }
+        Rectangle {
+            x: max(0px, parent.width * root.frac - 4px);
+            y: -3px;
+            width: 8px;
+            height: 8px;
+            border-radius: 4px;
+            background: Theme.ink-primary;
+        }
+    }
+    touch := TouchArea {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        mouse-cursor: pointer;
+        moved => {
+            if (self.pressed) {
+                root.emit-at(self.mouse-x, false);
+            }
+        }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                root.emit-at(self.mouse-x, false);
+            } else if (event.kind == PointerEventKind.up) {
+                root.emit-at(self.mouse-x, true);
+            }
+        }
+    }
+}
+
+component TransportCircle inherits Rectangle {
+    in property <string> label: "";
+    in property <string> icon-kind: ""; // "back" | "forward" | "play"
+    in property <bool> primary-play: false;
+    in property <bool> playing: false;
+    in property <bool> enabled: true;
+    in property <bool> pulse-active: false;
+    callback clicked();
+
+    private property <bool> is-play: root.primary-play || root.icon-kind == "play";
+    private property <float> nudge: root.pulse-active ? (root.icon-kind == "back" ? -5.0 : root.icon-kind == "forward" ? 5.0 : 0.0) : 0.0;
+
+    width: 48px;
+    height: 48px;
+    background: transparent;
+
+    // Expanding Netflix-style ripple ring on seek (GPU transform + opacity only)
+    if !root.is-play : Rectangle {
+        x: (root.width - 66px) / 2;
+        y: (root.height - 66px) / 2;
+        width: 66px;
+        height: 66px;
+        border-radius: 33px;
+        border-width: 1.5px;
+        border-color: #ffffff;
+        background: transparent;
+        opacity: root.pulse-active ? 0.55 : 0.0;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        transform-scale-x: root.pulse-active ? 1.12 : 0.78;
+        transform-scale-y: root.pulse-active ? 1.12 : 0.78;
+
+        animate opacity { duration: 180ms; easing: ease-out; }
+        animate transform-scale-x, transform-scale-y { duration: 180ms; easing: ease-out; }
+    }
+
+    Rectangle {
+        x: root.nudge * 1px;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        border-radius: 24px;
+        border-width: 1px;
+        background: root.is-play
+            ? (touch.pressed ? Theme.cta-press : touch.has-hover ? Theme.cta-hover : Theme.cta-bg)
+            : (touch.pressed || root.pulse-active ? #ffffff38 : touch.has-hover ? #0a0a0ab8 : #0a0a0a6b);
+        border-color: root.is-play
+            ? self.background
+            : (touch.pressed || root.pulse-active ? #ffffffa6 : touch.has-hover ? #ffffff73 : #ffffff29);
+
+        animate x { duration: 140ms; easing: ease-out; }
+        animate background, border-color { duration: Theme.anim-fast; easing: ease-out; }
+
+        if root.is-play && root.playing : IconPause {
+            x: (parent.width - 20px) / 2;
+            y: (parent.height - 20px) / 2;
+            icon-size: 20px;
+            tint: Theme.cta-ink;
+        }
+        if root.is-play && !root.playing : IconPlay {
+            x: (parent.width - 20px) / 2;
+            y: (parent.height - 20px) / 2;
+            icon-size: 20px;
+            tint: Theme.cta-ink;
+        }
+        if !root.is-play && root.icon-kind == "back" : IconSeekBack {
+            x: (parent.width - 26px) / 2;
+            y: (parent.height - 26px) / 2;
+            icon-size: 26px;
+            tint: Theme.ink-primary;
+        }
+        if !root.is-play && root.icon-kind == "forward" : IconSeekForward {
+            x: (parent.width - 26px) / 2;
+            y: (parent.height - 26px) / 2;
+            icon-size: 26px;
+            tint: Theme.ink-primary;
+        }
+        if !root.is-play && root.icon-kind != "back" && root.icon-kind != "forward" : Text {
+            x: 0;
+            y: (parent.height - self.height) / 2;
+            width: parent.width;
+            text: root.label;
+            font-size: 12px;
+            font-weight: 700;
+            color: Theme.ink-primary;
+            horizontal-alignment: center;
+        }
+        touch := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: root.enabled ? pointer : default;
+            clicked => root.clicked();
+        }
+    }
+}
+
+component TopBackButton inherits Rectangle {
+    callback clicked();
+
+    width: 34px;
+    height: 34px;
+    border-radius: Theme.card-radius;
+    border-width: 1px;
+    background: touch.pressed ? #ffffff33 : touch.has-hover ? #ffffff1f : transparent;
+    border-color: touch.pressed ? Theme.ink-primary : touch.has-hover ? Theme.border-strong : transparent;
+
+    animate background, border-color { duration: Theme.anim-fast; easing: ease-out; }
+
+    IconClose {
+        x: (root.width - 16px) / 2;
+        y: (root.height - 16px) / 2;
+        icon-size: 16px;
+        tint: Theme.ink-primary;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => root.clicked();
+    }
+}
+
+component TopStatsButton inherits Rectangle {
+    in property <bool> visible-stats: false;
+    in property <string> stats-text: "";
+    callback clicked();
+
+    height: 26px;
+    width: min(440px, inner.preferred-width);
+    horizontal-stretch: 0;
+    border-radius: Theme.card-radius;
+    border-width: 1px;
+    border-color: touch.has-hover ? Theme.border-strong : Theme.border-hairline;
+    background: touch.has-hover ? #ffffff24 : #0a0a0a8c;
+
+    animate background, border-color { duration: Theme.anim-fast; easing: ease-out; }
+
+    inner := HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        alignment: center;
+        cross-axis-alignment: center;
+
+        Text {
+            text: root.visible-stats ? (root.stats-text != "" ? root.stats-text : "STATS") : "STATS";
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: root.visible-stats ? 0px : 0.4px;
+            color: root.visible-stats ? Theme.ink-secondary : Theme.ink-muted;
+            wrap: no-wrap;
+            overflow: elide;
+            max-lines: 1;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => root.clicked();
+    }
+}
+
+component BottomPlayButton inherits Rectangle {
+    in property <bool> playing: false;
+    callback clicked();
+
+    width: 32px;
+    height: 30px;
+    border-radius: Theme.card-radius;
+    background: touch.pressed ? #ffffff38 : touch.has-hover ? #ffffff1f : transparent;
+
+    animate background { duration: Theme.anim-fast; easing: ease-out; }
+
+    if root.playing : IconPause {
+        x: (root.width - 15px) / 2;
+        y: (root.height - 15px) / 2;
+        icon-size: 15px;
+        tint: Theme.ink-primary;
+    }
+    if !root.playing : IconPlay {
+        x: (root.width - 15px) / 2;
+        y: (root.height - 15px) / 2;
+        icon-size: 15px;
+        tint: Theme.ink-primary;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => root.clicked();
+    }
+}
+
+component MuteButton inherits Rectangle {
+    in property <bool> muted: false;
+    callback clicked();
+
+    width: 28px;
+    height: 28px;
+    border-radius: Theme.card-radius;
+    background: touch.has-hover ? #ffffff1f : transparent;
+
+    animate background { duration: Theme.anim-fast; easing: ease-out; }
+
+    if root.muted : IconMute {
+        x: (root.width - 14px) / 2;
+        y: (root.height - 14px) / 2;
+        icon-size: 14px;
+        tint: Theme.accent-red;
+    }
+    if !root.muted : IconVolume {
+        x: (root.width - 14px) / 2;
+        y: (root.height - 14px) / 2;
+        icon-size: 14px;
+        tint: Theme.ink-secondary;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => root.clicked();
+    }
+}
+
+component FullscreenButton inherits Rectangle {
+    callback clicked();
+
+    width: 28px;
+    height: 28px;
+    border-radius: Theme.card-radius;
+    background: touch.has-hover ? #ffffff1f : transparent;
+
+    animate background { duration: Theme.anim-fast; easing: ease-out; }
+
+    IconFullscreen {
+        x: (root.width - 14px) / 2;
+        y: (root.height - 14px) / 2;
+        icon-size: 14px;
+        tint: Theme.ink-primary;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => root.clicked();
+    }
+}
+
+component PlayerGhostButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 30px;
+    width: label.width + 20px;
+    border-radius: Theme.card-radius;
+    border-width: 1px;
+    border-color: root.active ? #f5f5f55c : touch.has-hover ? Theme.border-hairline : transparent;
+    background: root.active ? #f5f5f524 : touch.has-hover ? #f5f5f51a : transparent;
+
+    animate background, border-color { duration: Theme.anim-fast; easing: ease-out; }
+
+    label := Text {
+        x: 10px;
+        y: (root.height - self.height) / 2;
+        text: root.text;
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.4px;
+        color: root.active ? Theme.ink-primary : touch.has-hover ? Theme.ink-primary : Theme.ink-secondary;
+        wrap: no-wrap;
+        overflow: elide;
+        max-lines: 1;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => root.clicked();
+    }
+}
+
+component PopoverHeader inherits Rectangle {
+    in property <string> title;
+    callback closed();
+
+    height: 28px;
+    width: 100%;
+    background: transparent;
+
+    Text {
+        x: 4px;
+        y: (root.height - self.height) / 2;
+        text: root.title;
+        font-size: 14px;
+        font-weight: 600;
+        color: Theme.ink-primary;
+    }
+    Rectangle {
+        x: root.width - 24px;
+        y: (root.height - 24px) / 2;
+        width: 24px;
+        height: 24px;
+        border-radius: Theme.card-radius;
+        background: close-touch.has-hover ? Theme.bg-surface-hover : transparent;
+
+        IconClose {
+            x: (parent.width - 12px) / 2;
+            y: (parent.height - 12px) / 2;
+            icon-size: 12px;
+            tint: Theme.ink-secondary;
+        }
+        close-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => root.closed();
+        }
+    }
+}
+
+component WideGhostButton inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+
+    height: 32px;
+    width: 100%;
+    border-radius: Theme.card-radius;
+    border-width: 1px;
+    border-color: touch.has-hover ? Theme.ink-primary : Theme.border-strong;
+    background: touch.has-hover ? Theme.bg-surface-hover : Theme.bg-surface;
+
+    animate background, border-color { duration: Theme.anim-fast; easing: ease-out; }
+
+    Text {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        text: root.text;
+        font-size: 13px;
+        font-weight: 600;
+        color: Theme.ink-primary;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => root.clicked();
+    }
+}
+
+component MenuChoiceRow inherits Rectangle {
+    in property <string> text;
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 34px;
+    width: 100%;
+    border-radius: Theme.card-radius;
+    border-width: 1px;
+    border-color: root.active ? Theme.ink-primary : touch.has-hover ? Theme.border-hairline : transparent;
+    background: root.active ? Theme.bg-raised : touch.has-hover ? Theme.bg-surface-hover : transparent;
+
+    animate background, border-color { duration: Theme.anim-fast; easing: ease-out; }
+
+    Text {
+        x: 10px;
+        y: (root.height - self.height) / 2;
+        width: root.width - (root.active ? 40px : 20px);
+        text: root.text;
+        font-size: 13px;
+        font-weight: 600;
+        color: Theme.ink-primary;
+        wrap: no-wrap;
+        overflow: elide;
+        max-lines: 1;
+    }
+    if root.active : Text {
+        x: root.width - 26px;
+        y: (root.height - self.height) / 2;
+        text: "✓";
+        font-size: 12px;
+        font-weight: 700;
+        color: Theme.accent-gold;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => root.clicked();
+    }
+}
+
+component SubControlButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 28px;
+    horizontal-stretch: 1;
+    border-radius: Theme.card-radius;
+    border-width: 1px;
+    border-color: root.active ? Theme.cta-bg : touch.has-hover ? Theme.border-strong : Theme.border-hairline;
+    background: root.active ? Theme.cta-bg : touch.has-hover ? #f5f5f514 : transparent;
+
+    animate background, border-color { duration: Theme.anim-fast; easing: ease-out; }
+
+    Text {
+        x: 0;
+        y: (root.height - self.height) / 2;
+        width: root.width;
+        text: root.text;
+        font-size: 12px;
+        font-weight: 600;
+        color: root.active ? Theme.cta-ink : touch.has-hover ? Theme.ink-primary : Theme.ink-secondary;
+        horizontal-alignment: center;
+        wrap: no-wrap;
+        overflow: elide;
+        max-lines: 1;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => root.clicked();
+    }
+}
+
+component SpeedChip inherits Rectangle {
+    in property <string> text;
+    in property <bool> active: false;
+    callback clicked();
+
+    width: 44px;
+    height: 30px;
+    border-radius: Theme.card-radius;
+    border-width: 1px;
+    border-color: root.active ? Theme.cta-bg : touch.has-hover ? Theme.border-strong : Theme.border-hairline;
+    background: root.active ? Theme.cta-bg : touch.has-hover ? Theme.bg-surface-hover : transparent;
+
+    animate background, border-color { duration: Theme.anim-fast; easing: ease-out; }
+
+    Text {
+        x: 0;
+        y: (root.height - self.height) / 2;
+        width: root.width;
+        text: root.text;
+        font-size: 12px;
+        font-weight: 600;
+        color: root.active ? Theme.cta-ink : touch.has-hover ? Theme.ink-primary : Theme.ink-secondary;
+        horizontal-alignment: center;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => root.clicked();
+    }
+}
+
+component SpeedFineSlider inherits Rectangle {
+    in property <float> speed: 1;
+    callback speed-changed(rate: float);
+
+    function rate-at(mx: length) -> float {
+        if (root.width > 10px) {
+            return min(5.0, max(0.25, round((0.25 + min(1, max(0, ((mx / 1px) - 5) / ((root.width / 1px) - 10))) * 4.75) * 20) / 20));
+        }
+        return root.speed <= 0 ? 1.0 : root.speed;
+    }
+
+    function emit-at(mx: length) {
+        if (root.width > 10px) {
+            let s = root.rate-at(mx);
+            if (root.last-emitted < 0 || abs(s - root.last-emitted) >= 0.001) {
+                root.last-emitted = s;
+                root.speed-changed(s);
+            }
+        }
+    }
+
+    height: 20px;
+    horizontal-stretch: 1;
+    background: transparent;
+
+    private property <float> frac: min(1, max(0, ((root.speed <= 0 ? 1.0 : root.speed) - 0.25) / 4.75));
+    private property <float> last-emitted: -1.0;
+
+    Rectangle {
+        x: 5px;
+        y: (parent.height - 3px) / 2;
+        width: parent.width - 10px;
+        height: 3px;
+        border-radius: 1.5px;
+        background: #ffffff29;
+
+        Rectangle {
+            x: 0;
+            y: 0;
+            height: 3px;
+            width: parent.width * root.frac;
+            border-radius: 1.5px;
+            background: Theme.accent-gold;
+        }
+        Rectangle {
+            x: max(0px, min(parent.width - 10px, parent.width * root.frac - 5px));
+            y: -3.5px;
+            width: 10px;
+            height: 10px;
+            border-radius: 5px;
+            background: touch.pressed || touch.has-hover ? Theme.accent-gold : Theme.ink-primary;
+        }
+    }
+    touch := TouchArea {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        mouse-cursor: pointer;
+        moved => {
+            if (self.pressed) {
+                root.emit-at(self.mouse-x);
+            }
+        }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                root.emit-at(self.mouse-x);
+            } else if (event.kind == PointerEventKind.up) {
+                root.emit-at(self.mouse-x);
+            }
+        }
+    }
+}
+
+component ServerRow inherits Rectangle {
+    in property <ServerOption> option;
+    callback clicked();
+
+    height: 34px;
+    width: 100%;
+    border-radius: Theme.card-radius;
+    border-width: 1px;
+    border-color: root.option.active ? Theme.ink-primary : touch.has-hover ? Theme.border-hairline : transparent;
+    background: root.option.active ? Theme.bg-raised : touch.has-hover ? Theme.bg-surface-hover : transparent;
+
+    animate background, border-color { duration: Theme.anim-fast; easing: ease-out; }
+
+    HorizontalLayout {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+        cross-axis-alignment: center;
+
+        Text {
+            text: root.option.label;
+            font-size: 13px;
+            font-weight: 600;
+            color: root.option.failed && !root.option.active ? Theme.ink-muted : Theme.ink-primary;
+        }
+        if root.option.size-text != "" : Text {
+            text: root.option.size-text;
+            font-size: 12px;
+            color: Theme.ink-muted;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            height: 1px;
+        }
+        if root.option.active : Text {
+            text: "✓";
+            font-size: 12px;
+            font-weight: 700;
+            color: Theme.accent-gold;
+        }
+        if root.option.failed && !root.option.active : Text {
+            text: "Retry";
+            font-size: 12px;
+            color: Theme.ink-muted;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => root.clicked();
+    }
+}
+
+component SidebarEpisodeRow inherits Rectangle {
+    in property <EpisodeItem> ep;
+    callback clicked();
+
+    function pad2(n: int) -> string {
+        if n < 10 {
+            return "0" + n;
+        }
+        return "" + n;
+    }
+
+    height: 66px;
+    width: 100%;
+    border-radius: Theme.card-radius;
+    border-width: 1px;
+    border-color: root.ep.active ? Theme.ink-primary : touch.has-hover ? Theme.border-strong : Theme.border-hairline;
+    background: root.ep.active ? Theme.bg-raised : touch.has-hover ? Theme.bg-surface-hover : #1414149e;
+
+    animate background, border-color { duration: Theme.anim-fast; easing: ease-out; }
+
+    HorizontalLayout {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        padding-left: 8px;
+        padding-right: 8px;
+        padding-top: 7px;
+        padding-bottom: 7px;
+        spacing: 10px;
+        cross-axis-alignment: center;
+
+        // 88 x 50 still
+        Rectangle {
+            width: 88px;
+            height: 50px;
+            background: Theme.bg-obsidian;
+            border-width: 1px;
+            border-color: Theme.border-hairline;
+            border-radius: Theme.card-radius;
+            clip: true;
+
+            if root.ep.image.width > 0 : Image {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                source: root.ep.image;
+                image-fit: cover;
+            }
+            if root.ep.image.width <= 0 : Text {
+                x: 0;
+                y: (parent.height - self.height) / 2;
+                width: parent.width;
+                text: root.pad2(root.ep.episode);
+                font-size: 12px;
+                font-weight: 700;
+                color: Theme.ink-muted;
+                horizontal-alignment: center;
+            }
+            if root.ep.batch-percent > 0 : Rectangle {
+                x: 0;
+                y: parent.height - 3px;
+                width: parent.width;
+                height: 3px;
+                background: #00000099;
+
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    height: 3px;
+                    width: parent.width * min(1, max(0, root.ep.batch-percent));
+                    background: root.ep.batch-percent >= 0.99 ? Theme.accent-green : Theme.accent-gold;
+                }
+            }
+            if root.ep.batch-percent <= 0 && (root.ep.watched || root.ep.progress > 0) : Rectangle {
+                x: 0;
+                y: parent.height - 2px;
+                width: parent.width;
+                height: 2px;
+                background: #00000099;
+
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    height: 2px;
+                    width: parent.width * (root.ep.watched ? 1 : min(1, max(0, root.ep.progress)));
+                    background: root.ep.watched ? Theme.accent-green : Theme.accent-gold;
+                }
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 3px;
+
+            HorizontalLayout {
+                width: 100%;
+                spacing: 6px;
+                cross-axis-alignment: center;
+                alignment: start;
+
+                Text {
+                    text: root.pad2(root.ep.episode);
+                    font-size: 12px;
+                    font-weight: 700;
+                    color: root.ep.active ? Theme.accent-gold : Theme.ink-muted;
+                    vertical-alignment: center;
+                }
+                if root.ep.watched : TagBadge {
+                    text: "WATCHED";
+                    fg: Theme.accent-green;
+                    bg: #52c97a29;
+                    badge-border: #52c97a73;
+                }
+                if !root.ep.watched && root.ep.batch-label != "" : Text {
+                    text: root.ep.batch-label;
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: root.ep.batch-percent >= 0.99 ? Theme.accent-green : Theme.accent-gold;
+                    vertical-alignment: center;
+                    wrap: no-wrap;
+                }
+                if !root.ep.watched && root.ep.batch-label == "" && root.ep.progress > 0 && root.ep.progress-label != "" : Text {
+                    text: root.ep.progress-label;
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Theme.accent-gold;
+                    vertical-alignment: center;
+                    wrap: no-wrap;
+                }
+                if root.ep.runtime != "" : Text {
+                    text: root.ep.runtime;
+                    font-size: 12px;
+                    color: Theme.ink-muted;
+                    vertical-alignment: center;
+                    wrap: no-wrap;
+                }
+            }
+            Text {
+                width: 100%;
+                text: root.ep.title;
+                font-size: 13px;
+                font-weight: 600;
+                line-height-factor: 1.05;
+                color: Theme.ink-primary;
+                wrap: word-wrap;
+                overflow: elide;
+                max-lines: 2;
+            }
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => root.clicked();
+    }
+}
+
+export component PlayerView inherits Rectangle {
+    in property <image> frame;
+    in property <string> title: "";
+    in property <bool> playing: false;
+    in property <bool> controls-visible: true;
+    in property <int> seek-fx-seq: 0;
+    in property <int> seek-fx-dir: 0;
+    in property <int> close-overlays-seq: 0;
+
+    in property <float> position: 0;
+    in property <float> duration: 0;
+    in property <float> buffered: 0;
+    in property <string> timecode: "00:00";
+
+    in property <float> volume: 1;
+    in property <bool> muted: false;
+
+    in property <bool> buffering: false;
+    in property <string> buffering-status: "";
+    in property <string> buffering-meta: "";
+    in property <float> buffering-progress: 0;
+    in property <bool> buffering-slow: false;
+
+    in property <string> error: "";
+    in property <string> error-meta: "";
+    in property <bool> has-next-server: false;
+
+    in property <string> notice-text: "";
+
+    in property <bool> stats-visible: false;
+    in property <string> stats-text: "";
+
+    in property <string> subtitle-cue: "";
+    in property <float> subtitle-offset: 0;
+    in property <float> subtitle-size: 20;
+    in property <float> subtitle-bottom: 108;
+    in property <bool> subtitle-off: true;
+    in property <bool> subtitle-loading: false;
+    in property <string> custom-subtitle-name: "";
+    in property <bool> custom-subtitle-active: false;
+    in property <string> cc-label: "CC";
+    in property <[SubtitleOption]> subtitles: [];
+
+    in property <string> speed-label: "1x";
+    in property <float> speed: 1;
+    in property <[ServerOption]> servers: [];
+    in property <string> server-label: "Server 1/1";
+    in property <string> quality-label: "1080p";
+    in property <[string]> qualities: [];
+
+    in property <bool> fullscreen: false;
+
+    in property <bool> is-episode: false;
+    in property <bool> is-batch: false;
+    in property <string> season-label: "Season 1";
+    in property <[EpisodeItem]> episodes: [];
+
+    callback back-clicked();
+    callback pointer-activity();
+    callback play-pause-clicked();
+    callback seek-back-clicked();
+    callback seek-forward-clicked();
+    callback seek-requested(seconds: float);
+    callback volume-changed(volume: float);
+    callback mute-toggled(muted: bool);
+    callback fullscreen-toggled(fullscreen: bool);
+    callback stats-toggled(visible: bool);
+    callback subtitle-load-file-clicked();
+    callback subtitle-selected(index: int);
+    callback subtitle-offset-changed(offset: float);
+    callback subtitle-size-changed(size: float);
+    callback subtitle-position-changed(bottom: float);
+    callback speed-selected(rate: float);
+    callback server-selected(index: int);
+    callback quality-selected(quality: string);
+    callback episode-selected(season: int, episode: int);
+    callback error-next-server-clicked();
+    callback error-retry-clicked();
+    callback error-back-clicked();
+    callback buffering-retry-clicked();
+    callback overlays-changed(open: bool);
+
+    out property <bool> has-overlays: root.submenu-open || root.speed-open || root.server-open || root.quality-open || root.sidebar-open;
+
+    changed has-overlays => {
+        root.overlays-changed(self.has-overlays);
+    }
+
+    private property <bool> submenu-open: false;
+    private property <bool> speed-open: false;
+    private property <bool> server-open: false;
+    private property <bool> quality-open: false;
+    private property <bool> sidebar-open: false;
+    private property <length> last-ptr-x: 0px;
+    private property <length> last-ptr-y: 0px;
+
+    // Netflix-style cumulative ±10s directional seek burst (declarative one-shot timers, zero polling)
+    private property <bool> seek-fx-active: false;
+    private property <bool> seek-fx-flying: false;
+    private property <bool> seek-fx-pulse: false;
+    private property <int> seek-fx-active-dir: 0; // -1 back | +1 forward
+    private property <int> seek-fx-amount: 0;     // 10, 20, 30...
+    private property <bool> seek-fx-launch-pending: false;
+    private property <bool> seek-fx-timer-flip: false;
+
+    changed seek-fx-seq => {
+        if root.seek-fx-dir != 0 {
+            root.trigger-seek-fx(root.seek-fx-dir);
+        }
+    }
+
+    public function trigger-seek-fx(dir: int) {
+        if (root.seek-fx-active && root.seek-fx-active-dir == dir) {
+            root.seek-fx-amount += 10;
+        } else {
+            root.seek-fx-amount = 10;
+            root.seek-fx-active-dir = dir;
+        }
+        root.seek-fx-active = true;
+        root.seek-fx-pulse = true;
+        root.seek-fx-flying = false;
+        root.seek-fx-launch-pending = true;
+        root.seek-fx-timer-flip = !root.seek-fx-timer-flip;
+    }
+
+    // One-shot timers: the flip in interval forces a clean restart on stacked presses.
+    Timer {
+        interval: root.seek-fx-timer-flip ? 17ms : 16ms;
+        running: root.seek-fx-launch-pending;
+        triggered => {
+            root.seek-fx-launch-pending = false;
+            root.seek-fx-flying = true;
+        }
+    }
+    Timer {
+        interval: root.seek-fx-timer-flip ? 201ms : 200ms;
+        running: root.seek-fx-pulse;
+        triggered => {
+            root.seek-fx-pulse = false;
+        }
+    }
+    Timer {
+        interval: root.seek-fx-timer-flip ? 681ms : 680ms;
+        running: root.seek-fx-active;
+        triggered => {
+            root.seek-fx-active = false;
+            root.seek-fx-flying = false;
+            root.seek-fx-amount = 0;
+        }
+    }
+
+    public function close-overlays() {
+        self.submenu-open = false;
+        self.speed-open = false;
+        self.server-open = false;
+        self.quality-open = false;
+        self.sidebar-open = false;
+    }
+
+    changed close-overlays-seq => {
+        root.close-overlays();
+    }
+
+    function close-popovers() {
+        self.submenu-open = false;
+        self.speed-open = false;
+        self.server-open = false;
+        self.quality-open = false;
+        root.pointer-activity();
+    }
+
+    function toggle-subtitles() {
+        self.submenu-open = !self.submenu-open;
+        self.speed-open = false;
+        self.server-open = false;
+        self.quality-open = false;
+        self.sidebar-open = false;
+        root.pointer-activity();
+    }
+    function toggle-speed() {
+        self.speed-open = !self.speed-open;
+        self.submenu-open = false;
+        self.server-open = false;
+        self.quality-open = false;
+        self.sidebar-open = false;
+        root.pointer-activity();
+    }
+    function toggle-servers() {
+        self.server-open = !self.server-open;
+        self.submenu-open = false;
+        self.speed-open = false;
+        self.quality-open = false;
+        self.sidebar-open = false;
+        root.pointer-activity();
+    }
+    function toggle-quality() {
+        self.quality-open = !self.quality-open;
+        self.submenu-open = false;
+        self.speed-open = false;
+        self.server-open = false;
+        self.sidebar-open = false;
+        root.pointer-activity();
+    }
+    function open-sidebar() {
+        self.close-popovers();
+        self.sidebar-open = true;
+    }
+
+    function offset-label() -> string {
+        if round(abs(root.subtitle-offset) * 10) == 0 {
+            return "0.0s";
+        }
+        return (root.subtitle-offset > 0 ? "+" : "−") + floor(round(abs(root.subtitle-offset) * 10) / 10) + "." + mod(round(abs(root.subtitle-offset) * 10), 10) + "s";
+    }
+
+    private property <int> speed-h: round(min(5.0, max(0.25, root.speed <= 0 ? 1.0 : root.speed)) * 100);
+    private property <string> fine-speed-text:
+        mod(root.speed-h, 100) == 0
+            ? floor(root.speed-h / 100) + "x"
+            : mod(root.speed-h, 10) == 0
+                ? floor(root.speed-h / 100) + "." + floor(mod(root.speed-h, 100) / 10) + "x"
+                : floor(root.speed-h / 100) + "." + (mod(root.speed-h, 100) < 10 ? "0" : "") + mod(root.speed-h, 100) + "x";
+
+    width: 100%;
+    height: 100%;
+    background: Theme.bg-true-black;
+    clip: true;
+
+    // Zero-copy video frame surface
+    if root.frame.width > 0 : Image {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        source: root.frame;
+        image-fit: contain;
+    }
+
+    // Pointer movement detector
+    pointer-surface := TouchArea {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        mouse-cursor: root.controls-visible ? MouseCursor.default : MouseCursor.none;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.move || event.kind == PointerEventKind.down || event.kind == PointerEventKind.up) {
+                if (!root.controls-visible
+                    || event.kind == PointerEventKind.down
+                    || abs(self.mouse-x - root.last-ptr-x) >= 16px
+                    || abs(self.mouse-y - root.last-ptr-y) >= 16px) {
+                    root.last-ptr-x = self.mouse-x;
+                    root.last-ptr-y = self.mouse-y;
+                    root.pointer-activity();
+                }
+            }
+        }
+    }
+
+    // Live subtitle cue
+    if root.subtitle-cue != "" : VerticalLayout {
+        x: 48px;
+        y: 0;
+        width: parent.width - 96px;
+        height: parent.height;
+        alignment: end;
+        padding-bottom: root.subtitle-bottom * 1px;
+
+        Text {
+            width: 100%;
+            text: root.subtitle-cue;
+            font-size: root.subtitle-size * 1px;
+            font-weight: 600;
+            line-height-factor: 1.25;
+            color: #ffffff;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+
+    // Frameless Criterion buffering overlay
+    if root.buffering && root.error == "" : Rectangle {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        background: root.frame.width > 0 ? #0000005c : #0000008c;
+
+        VerticalLayout {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+            alignment: center;
+            spacing: 12px;
+
+            HorizontalLayout {
+                alignment: center;
+                Spinner {
+                    size: 44px;
+                    tint: root.buffering-slow ? Theme.accent-gold : Theme.ink-primary;
+                }
+            }
+
+            Text {
+                text: root.buffering-status != "" ? root.buffering-status : "Buffering…";
+                font-size: 16px;
+                font-weight: 600;
+                letter-spacing: 0.2px;
+                color: root.buffering-slow ? Theme.accent-gold : #f5f5f5eb;
+                horizontal-alignment: center;
+            }
+
+            HorizontalLayout {
+                alignment: center;
+
+                Rectangle {
+                    width: 136px;
+                    height: 2px;
+                    background: #ffffff24;
+                    clip: true;
+
+                    if root.buffering-progress > 0.005 : Rectangle {
+                        x: 0;
+                        y: 0;
+                        width: parent.width * min(1, max(0, root.buffering-progress));
+                        height: 2px;
+                        background: Theme.accent-gold;
+                    }
+                    if root.buffering-progress <= 0.005 : Rectangle {
+                        x: mod(animation-tick() / 1400ms, 1) * (parent.width - 44px);
+                        y: 0;
+                        width: 44px;
+                        height: 2px;
+                        background: Theme.accent-gold;
+                    }
+                }
+            }
+
+            if root.buffering-meta != "" : Text {
+                text: root.buffering-meta;
+                font-size: 13px;
+                letter-spacing: 0.2px;
+                color: Theme.ink-secondary;
+                horizontal-alignment: center;
+            }
+
+            if root.buffering-slow : HorizontalLayout {
+                alignment: center;
+                padding-top: 6px;
+
+                CompactButton {
+                    text: "RETRY";
+                    clicked => root.buffering-retry-clicked();
+                }
+            }
+        }
+    }
+
+    // Error overlay
+    if root.error != "" : Rectangle {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        background: #000000b8;
+
+        TouchArea {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+            clicked => root.pointer-activity();
+        }
+
+        VerticalLayout {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+            alignment: center;
+            padding: 36px;
+            spacing: 14px;
+
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 36px;
+                    height: 2px;
+                    background: Theme.accent-gold;
+                }
+            }
+            Text {
+                width: 100%;
+                max-width: 440px;
+                text: root.error;
+                font-size: 16px;
+                font-weight: 600;
+                letter-spacing: 0.2px;
+                color: Theme.ink-primary;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            if root.error-meta != "" : Text {
+                text: root.error-meta;
+                font-size: 13px;
+                letter-spacing: 0.2px;
+                color: Theme.ink-secondary;
+                horizontal-alignment: center;
+            }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 10px;
+                padding-top: 6px;
+
+                if root.has-next-server : EditorialButton {
+                    text: "NEXT SERVER";
+                    primary: true;
+                    clicked => root.error-next-server-clicked();
+                }
+                EditorialButton {
+                    text: "RETRY";
+                    primary: !root.has-next-server;
+                    clicked => root.error-retry-clicked();
+                }
+                EditorialButton {
+                    text: "BACK";
+                    clicked => root.error-back-clicked();
+                }
+            }
+        }
+    }
+
+    // Center transport overlay (-10s · play/pause · +10s)
+    Rectangle {
+        x: 0;
+        y: 68px;
+        width: 100%;
+        height: root.height - 154px;
+        background: transparent;
+        opacity: (root.controls-visible && root.error == "" && !root.buffering) ? 1 : 0;
+        visible: self.opacity > 0.01;
+
+        animate opacity { duration: 220ms; easing: ease-out; }
+
+        HorizontalLayout {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+            alignment: center;
+            spacing: 28px;
+            cross-axis-alignment: center;
+
+            TransportCircle {
+                icon-kind: "back";
+                label: "−10s";
+                pulse-active: root.seek-fx-pulse && root.seek-fx-active-dir < 0;
+                enabled: root.controls-visible && root.error == "" && !root.buffering;
+                clicked => {
+                    root.trigger-seek-fx(-1);
+                    root.seek-back-clicked();
+                }
+            }
+            TransportCircle {
+                icon-kind: "play";
+                primary-play: true;
+                playing: root.playing;
+                enabled: root.controls-visible && root.error == "" && !root.buffering;
+                clicked => root.play-pause-clicked();
+            }
+            TransportCircle {
+                icon-kind: "forward";
+                label: "+10s";
+                pulse-active: root.seek-fx-pulse && root.seek-fx-active-dir > 0;
+                enabled: root.controls-visible && root.error == "" && !root.buffering;
+                clicked => {
+                    root.trigger-seek-fx(1);
+                    root.seek-forward-clicked();
+                }
+            }
+        }
+    }
+
+    // Floating directional seek number burst (Netflix-style ±10s gliding outward & stacking)
+    if root.seek-fx-active && root.error == "" && !root.buffering : Rectangle {
+        x: root.width / 2 + root.seek-fx-active-dir * 112px - 58px
+            + root.seek-fx-active-dir * (root.seek-fx-flying ? 56px : 0px);
+        y: 68px + (root.height - 154px) / 2 - 22px;
+        width: 116px;
+        height: 44px;
+        border-radius: 22px;
+        background: #00000073;
+        opacity: root.seek-fx-flying ? 0.0 : 1.0;
+
+        animate x { duration: 480ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        animate opacity { duration: 620ms; easing: ease-in; }
+
+        HorizontalLayout {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+            spacing: 4px;
+            alignment: center;
+            cross-axis-alignment: center;
+
+            if root.seek-fx-active-dir < 0 : Text {
+                text: "‹‹";
+                font-size: 20px;
+                font-weight: 700;
+                color: Theme.accent-gold;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.seek-fx-active-dir < 0 ? ("−" + root.seek-fx-amount) : ("+" + root.seek-fx-amount);
+                font-size: 22px;
+                font-weight: 800;
+                letter-spacing: 0.4px;
+                color: Theme.ink-primary;
+                vertical-alignment: center;
+            }
+            if root.seek-fx-active-dir > 0 : Text {
+                text: "››";
+                font-size: 20px;
+                font-weight: 700;
+                color: Theme.accent-gold;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    // Top bar
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 68px;
+        background: @linear-gradient(180deg, #000000cc 0%, #00000000 100%);
+        opacity: root.controls-visible ? 1 : 0;
+        visible: self.opacity > 0.01;
+
+        animate opacity { duration: 220ms; easing: ease-out; }
+
+        HorizontalLayout {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+            padding-left: 22px;
+            padding-right: 22px;
+            spacing: 14px;
+            cross-axis-alignment: center;
+
+            TopBackButton {
+                clicked => root.back-clicked();
+            }
+            Text {
+                text: root.title != "" ? root.title : "Orbit";
+                font-size: 15px;
+                font-weight: 500;
+                letter-spacing: 0.2px;
+                color: #f5f5f5eb;
+                horizontal-stretch: 1;
+                wrap: no-wrap;
+                overflow: elide;
+                max-lines: 1;
+            }
+            TopStatsButton {
+                visible-stats: root.stats-visible;
+                stats-text: root.stats-text;
+                clicked => root.stats-toggled(!root.stats-visible);
+            }
+        }
+    }
+
+    // Transient top-center toast notice pill (non-blocking)
+    if root.notice-text != "" : Rectangle {
+        x: (root.width - self.width) / 2;
+        y: 64px;
+        width: notice-inner.preferred-width;
+        height: 32px;
+        background: #0e0e0eeb;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        border-radius: Theme.card-radius;
+
+        notice-inner := HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            alignment: center;
+            cross-axis-alignment: center;
+
+            Text {
+                text: root.notice-text;
+                font-size: 13px;
+                font-weight: 600;
+                color: Theme.ink-primary;
+                wrap: no-wrap;
+            }
+        }
+    }
+
+    // Click-outside dismiss layer for popovers / episode sidebar
+    if root.has-overlays : TouchArea {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        clicked => {
+            root.close-overlays();
+            root.pointer-activity();
+        }
+    }
+
+    // Bottom control bar
+    Rectangle {
+        x: 0;
+        y: root.height - self.height;
+        width: 100%;
+        height: 104px;
+        background: @linear-gradient(0deg, #000000eb 0%, #00000000 100%);
+        opacity: root.controls-visible ? 1 : 0;
+        visible: self.opacity > 0.01;
+
+        animate opacity { duration: 220ms; easing: ease-out; }
+
+        VerticalLayout {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+            padding-left: 22px;
+            padding-right: 22px;
+            padding-top: 20px;
+            padding-bottom: 14px;
+            spacing: 8px;
+
+            ScrubRail {
+                position: root.position;
+                duration: root.duration;
+                buffered: root.buffered;
+                seek-requested(seconds) => root.seek-requested(seconds);
+            }
+
+            HorizontalLayout {
+                width: 100%;
+                spacing: 10px;
+                cross-axis-alignment: center;
+
+                BottomPlayButton {
+                    playing: root.playing;
+                    clicked => root.play-pause-clicked();
+                }
+                Text {
+                    text: root.timecode;
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Theme.ink-secondary;
+                    vertical-alignment: center;
+                    wrap: no-wrap;
+                }
+                MuteButton {
+                    muted: root.muted;
+                    clicked => root.mute-toggled(!root.muted);
+                }
+                VolumeSlider {
+                    volume: root.volume;
+                    muted: root.muted;
+                    volume-changed(volume) => root.volume-changed(volume);
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                    height: 1px;
+                }
+
+                PlayerGhostButton {
+                    text: root.cc-label;
+                    active: root.submenu-open || !root.subtitle-off;
+                    clicked => root.toggle-subtitles();
+                }
+                PlayerGhostButton {
+                    text: root.speed-label;
+                    active: root.speed-open || (root.speed > 0 && abs(root.speed - 1) > 0.001);
+                    clicked => root.toggle-speed();
+                }
+                if root.server-label != "" : PlayerGhostButton {
+                    text: root.server-label;
+                    active: root.server-open;
+                    clicked => root.toggle-servers();
+                }
+                if root.quality-label != "" : PlayerGhostButton {
+                    text: root.quality-label;
+                    active: root.quality-open;
+                    clicked => root.toggle-quality();
+                }
+                FullscreenButton {
+                    clicked => root.fullscreen-toggled(!root.fullscreen);
+                }
+            }
+        }
+    }
+
+    // ── Popover: Subtitles (320px wide, anchored bottom-right) ───────────────
+    if root.submenu-open : Rectangle {
+        x: root.width - 180px - 320px;
+        y: root.height - 80px - self.height;
+        width: 320px;
+        height: sub-content.preferred-height;
+        background: #0a0a0af5;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        border-radius: Theme.card-radius;
+        clip: true;
+
+        sub-content := VerticalLayout {
+            x: 0;
+            y: 0;
+            width: 100%;
+            padding: 10px;
+            spacing: 6px;
+
+            PopoverHeader {
+                title: "Subtitles";
+                closed => root.close-popovers();
+            }
+
+            WideGhostButton {
+                text: "Load File…";
+                clicked => root.subtitle-load-file-clicked();
+            }
+
+            if root.subtitle-loading : HorizontalLayout {
+                width: 100%;
+                height: 44px;
+                alignment: center;
+                cross-axis-alignment: center;
+                spacing: 8px;
+
+                Spinner {
+                    size: 20px;
+                    tint: Theme.ink-primary;
+                }
+                Text {
+                    text: "Loading…";
+                    font-size: 12px;
+                    color: Theme.ink-secondary;
+                    vertical-alignment: center;
+                }
+            }
+
+            if !root.subtitle-loading && root.subtitles.length == 0 && root.custom-subtitle-name == "" : Text {
+                text: "None available";
+                font-size: 12px;
+                color: Theme.ink-muted;
+            }
+            if !root.subtitle-loading : ScrollView {
+                width: 100%;
+                height: min(190px, (root.subtitles.length + 1 + (root.custom-subtitle-name != "" ? 1 : 0)) * 38px);
+                vertical-scrollbar-policy: always-off;
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.width;
+
+                VerticalLayout {
+                    width: 100%;
+                    spacing: 4px;
+
+                    MenuChoiceRow {
+                        text: "Off";
+                        active: root.subtitle-off;
+                        clicked => {
+                            root.close-popovers();
+                            root.subtitle-selected(-1);
+                        }
+                    }
+                    if root.custom-subtitle-name != "" : MenuChoiceRow {
+                        text: root.custom-subtitle-name;
+                        active: root.custom-subtitle-active;
+                        clicked => {
+                            root.close-popovers();
+                            root.subtitle-selected(-2);
+                        }
+                    }
+                    for sub in root.subtitles : MenuChoiceRow {
+                        text: sub.label;
+                        active: sub.active;
+                        clicked => {
+                            root.close-popovers();
+                            root.subtitle-selected(sub.index);
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                width: 100%;
+                height: 1px;
+                background: Theme.border-hairline;
+            }
+
+            VerticalLayout {
+                width: 100%;
+                spacing: 7px;
+                padding-top: 2px;
+
+                // Sync
+                HorizontalLayout {
+                    width: 100%;
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+
+                    Text {
+                        text: "Sync";
+                        width: 36px;
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: Theme.ink-secondary;
+                        vertical-alignment: center;
+                    }
+                    HorizontalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 4px;
+
+                        SubControlButton {
+                            text: "−0.5s";
+                            clicked => root.subtitle-offset-changed(max(-60, root.subtitle-offset - 0.5));
+                        }
+                        SubControlButton {
+                            text: "−0.1s";
+                            clicked => root.subtitle-offset-changed(max(-60, root.subtitle-offset - 0.1));
+                        }
+                        SubControlButton {
+                            text: root.offset-label();
+                            active: abs(root.subtitle-offset) > 0.001;
+                            clicked => root.subtitle-offset-changed(0);
+                        }
+                        SubControlButton {
+                            text: "+0.1s";
+                            clicked => root.subtitle-offset-changed(min(60, root.subtitle-offset + 0.1));
+                        }
+                        SubControlButton {
+                            text: "+0.5s";
+                            clicked => root.subtitle-offset-changed(min(60, root.subtitle-offset + 0.5));
+                        }
+                    }
+                }
+
+                // Size
+                HorizontalLayout {
+                    width: 100%;
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+
+                    Text {
+                        text: "Size";
+                        width: 36px;
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: Theme.ink-secondary;
+                        vertical-alignment: center;
+                    }
+                    HorizontalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 4px;
+
+                        SubControlButton {
+                            text: "S";
+                            active: abs(root.subtitle-size - 16) < 0.5;
+                            clicked => root.subtitle-size-changed(16);
+                        }
+                        SubControlButton {
+                            text: "M";
+                            active: abs(root.subtitle-size - 20) < 0.5;
+                            clicked => root.subtitle-size-changed(20);
+                        }
+                        SubControlButton {
+                            text: "L";
+                            active: abs(root.subtitle-size - 26) < 0.5;
+                            clicked => root.subtitle-size-changed(26);
+                        }
+                        SubControlButton {
+                            text: "XL";
+                            active: abs(root.subtitle-size - 32) < 0.5;
+                            clicked => root.subtitle-size-changed(32);
+                        }
+                    }
+                }
+
+                // Position
+                HorizontalLayout {
+                    width: 100%;
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+
+                    Text {
+                        text: "Pos";
+                        width: 36px;
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: Theme.ink-secondary;
+                        vertical-alignment: center;
+                    }
+                    HorizontalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 4px;
+
+                        SubControlButton {
+                            text: "Low";
+                            active: abs(root.subtitle-bottom - 82) < 1;
+                            clicked => root.subtitle-position-changed(82);
+                        }
+                        SubControlButton {
+                            text: "Mid";
+                            active: abs(root.subtitle-bottom - 108) < 1;
+                            clicked => root.subtitle-position-changed(108);
+                        }
+                        SubControlButton {
+                            text: "High";
+                            active: abs(root.subtitle-bottom - 154) < 1;
+                            clicked => root.subtitle-position-changed(154);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ── Popover: Speed (260px) ────────────────────────────────────────────────
+    if root.speed-open : Rectangle {
+        x: root.width - 140px - 260px;
+        y: root.height - 80px - self.height;
+        width: 260px;
+        height: speed-content.preferred-height;
+        background: #0a0a0af5;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        border-radius: Theme.card-radius;
+        clip: true;
+
+        speed-content := VerticalLayout {
+            x: 0;
+            y: 0;
+            width: 100%;
+            padding: 10px;
+            spacing: 6px;
+
+            PopoverHeader {
+                title: "Speed";
+                closed => root.close-popovers();
+            }
+            FlexboxLayout {
+                width: 100%;
+                flex-wrap: wrap;
+                spacing-horizontal: 4px;
+                spacing-vertical: 4px;
+
+                SpeedChip {
+                    text: "0.25x";
+                    active: abs(root.speed - 0.25) < 0.01;
+                    clicked => {
+                        root.close-popovers();
+                        root.speed-selected(0.25);
+                    }
+                }
+                SpeedChip {
+                    text: "0.5x";
+                    active: abs(root.speed - 0.5) < 0.01;
+                    clicked => {
+                        root.close-popovers();
+                        root.speed-selected(0.5);
+                    }
+                }
+                SpeedChip {
+                    text: "0.75x";
+                    active: abs(root.speed - 0.75) < 0.01;
+                    clicked => {
+                        root.close-popovers();
+                        root.speed-selected(0.75);
+                    }
+                }
+                SpeedChip {
+                    text: "1x";
+                    active: abs(root.speed - 1) < 0.01;
+                    clicked => {
+                        root.close-popovers();
+                        root.speed-selected(1);
+                    }
+                }
+                SpeedChip {
+                    text: "1.25x";
+                    active: abs(root.speed - 1.25) < 0.01;
+                    clicked => {
+                        root.close-popovers();
+                        root.speed-selected(1.25);
+                    }
+                }
+                SpeedChip {
+                    text: "1.5x";
+                    active: abs(root.speed - 1.5) < 0.01;
+                    clicked => {
+                        root.close-popovers();
+                        root.speed-selected(1.5);
+                    }
+                }
+                SpeedChip {
+                    text: "1.75x";
+                    active: abs(root.speed - 1.75) < 0.01;
+                    clicked => {
+                        root.close-popovers();
+                        root.speed-selected(1.75);
+                    }
+                }
+                SpeedChip {
+                    text: "2x";
+                    active: abs(root.speed - 2) < 0.01;
+                    clicked => {
+                        root.close-popovers();
+                        root.speed-selected(2);
+                    }
+                }
+                SpeedChip {
+                    text: "3x";
+                    active: abs(root.speed - 3) < 0.01;
+                    clicked => {
+                        root.close-popovers();
+                        root.speed-selected(3);
+                    }
+                }
+                SpeedChip {
+                    text: "4x";
+                    active: abs(root.speed - 4) < 0.01;
+                    clicked => {
+                        root.close-popovers();
+                        root.speed-selected(4);
+                    }
+                }
+                SpeedChip {
+                    text: "5x";
+                    active: abs(root.speed - 5) < 0.01;
+                    clicked => {
+                        root.close-popovers();
+                        root.speed-selected(5);
+                    }
+                }
+            }
+
+            Rectangle {
+                width: 100%;
+                height: 1px;
+                background: Theme.border-hairline;
+            }
+
+            HorizontalLayout {
+                width: 100%;
+                spacing: 8px;
+                cross-axis-alignment: center;
+                padding-top: 2px;
+
+                Text {
+                    text: "Fine";
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Theme.ink-muted;
+                    vertical-alignment: center;
+                    wrap: no-wrap;
+                }
+                SpeedFineSlider {
+                    speed: root.speed;
+                    speed-changed(rate) => root.speed-selected(rate);
+                }
+                Text {
+                    text: root.fine-speed-text;
+                    font-size: 12px;
+                    font-weight: 700;
+                    color: Theme.ink-primary;
+                    vertical-alignment: center;
+                    wrap: no-wrap;
+                }
+            }
+        }
+    }
+
+    // ── Popover: Servers (224px) ──────────────────────────────────────────────
+    if root.server-open : Rectangle {
+        x: root.width - 96px - 224px;
+        y: root.height - 80px - self.height;
+        width: 224px;
+        height: server-content.preferred-height;
+        background: #0a0a0af5;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        border-radius: Theme.card-radius;
+        clip: true;
+
+        server-content := VerticalLayout {
+            x: 0;
+            y: 0;
+            width: 100%;
+            padding: 10px;
+            spacing: 6px;
+
+            PopoverHeader {
+                title: root.quality-label != "" ? "Servers · " + root.quality-label : "Servers";
+                closed => root.close-popovers();
+            }
+
+            if root.servers.length == 0 : Text {
+                text: "No servers";
+                font-size: 12px;
+                color: Theme.ink-muted;
+            }
+            ScrollView {
+                width: 100%;
+                height: min(250px, max(36px, root.servers.length * 38px));
+                vertical-scrollbar-policy: always-off;
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.width;
+
+                VerticalLayout {
+                    width: 100%;
+                    spacing: 4px;
+
+                    for s in root.servers : ServerRow {
+                        option: s;
+                        clicked => {
+                            root.close-popovers();
+                            root.server-selected(s.index);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ── Popover: Quality (172px) ──────────────────────────────────────────────
+    if root.quality-open : Rectangle {
+        x: root.width - 22px - 172px;
+        y: root.height - 80px - self.height;
+        width: 172px;
+        height: quality-content.preferred-height;
+        background: #0a0a0af5;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        border-radius: Theme.card-radius;
+        clip: true;
+
+        quality-content := VerticalLayout {
+            x: 0;
+            y: 0;
+            width: 100%;
+            padding: 10px;
+            spacing: 6px;
+
+            PopoverHeader {
+                title: "Quality";
+                closed => root.close-popovers();
+            }
+            if root.qualities.length == 0 : Text {
+                text: "Auto";
+                font-size: 12px;
+                color: Theme.ink-muted;
+            }
+            ScrollView {
+                width: 100%;
+                height: min(240px, max(36px, root.qualities.length * 38px));
+                vertical-scrollbar-policy: always-off;
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.width;
+
+                VerticalLayout {
+                    width: 100%;
+                    spacing: 4px;
+
+                    for q in root.qualities : MenuChoiceRow {
+                        text: q;
+                        active: q == root.quality-label;
+                        clicked => {
+                            root.close-popovers();
+                            root.quality-selected(q);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ── Collapsible right-edge TV Episode Sidebar (350px) ─────────────────────
+    if root.is-episode : Rectangle {
+        x: root.width - 28px;
+        y: max(80px, (root.height - 72px) / 2);
+        width: 28px;
+        height: 72px;
+        border-width: 1px;
+        border-color: handle-touch.has-hover && !root.sidebar-open ? Theme.ink-primary : Theme.border-strong;
+        border-radius: Theme.card-radius;
+        background: handle-touch.has-hover && !root.sidebar-open ? Theme.bg-surface-hover : #0a0a0ae0;
+        opacity: root.sidebar-open ? 0 : 1;
+
+        animate opacity { duration: 180ms; easing: ease-out; }
+
+        IconChevronLeft {
+            x: (root.width - 14px) / 2;
+            y: (root.height - 14px) / 2;
+            icon-size: 14px;
+            tint: Theme.ink-primary;
+        }
+        handle-touch := TouchArea {
+            enabled: !root.sidebar-open;
+            mouse-cursor: pointer;
+            clicked => root.open-sidebar();
+        }
+    }
+
+    if root.is-episode : Rectangle {
+        x: root.width - 350px + (root.sidebar-open ? 0px : 350px);
+        y: 68px;
+        width: 350px;
+        height: root.height - 154px;
+        background: #0a0a0af5;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        border-radius: Theme.card-radius;
+        clip: true;
+
+        animate x { duration: 220ms; easing: ease-out; }
+
+        VerticalLayout {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+            padding: 12px;
+            spacing: 10px;
+
+            HorizontalLayout {
+                width: 100%;
+                spacing: 10px;
+                cross-axis-alignment: center;
+                padding-bottom: 10px;
+
+                Rectangle {
+                    width: 26px;
+                    height: 26px;
+                    border-width: 1px;
+                    border-color: collapse-touch.has-hover ? Theme.border-strong : Theme.border-hairline;
+                    border-radius: Theme.card-radius;
+                    background: collapse-touch.has-hover ? Theme.bg-surface-hover : transparent;
+
+                    IconChevronRight {
+                        x: (parent.width - 13px) / 2;
+                        y: (parent.height - 13px) / 2;
+                        icon-size: 13px;
+                        tint: Theme.ink-primary;
+                    }
+                    collapse-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.close-popovers();
+                            root.sidebar-open = false;
+                        }
+                    }
+                }
+                Text {
+                    text: root.season-label;
+                    font-size: 14px;
+                    font-weight: 600;
+                    letter-spacing: 0.4px;
+                    color: Theme.ink-primary;
+                    horizontal-stretch: 1;
+                    wrap: no-wrap;
+                    overflow: elide;
+                    max-lines: 1;
+                }
+                if root.is-batch : Text {
+                    text: "BATCH";
+                    font-size: 12px;
+                    font-weight: 700;
+                    letter-spacing: 0.4px;
+                    color: Theme.accent-gold;
+                    vertical-alignment: center;
+                    wrap: no-wrap;
+                }
+            }
+            Rectangle {
+                width: 100%;
+                height: 1px;
+                background: Theme.border-hairline;
+            }
+
+            if root.episodes.length == 0 : Text {
+                text: "No episodes available.";
+                font-size: 12px;
+                color: Theme.ink-muted;
+            }
+            if root.episodes.length > 0 : ScrollView {
+                width: 100%;
+                vertical-stretch: 1;
+                horizontal-stretch: 1;
+                vertical-scrollbar-policy: always-off;
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.width;
+
+                VerticalLayout {
+                    width: 100%;
+                    spacing: 6px;
+
+                    for ep in root.episodes : SidebarEpisodeRow {
+                        ep: ep;
+                        clicked => root.episode-selected(ep.season, ep.episode);
+                    }
+                }
+            }
+        }
+    }
+
+    // When chrome is hidden, this topmost surface reports pointer activity and
+    // keeps the cursor invisible until the controls wake.
+    if !root.controls-visible : TouchArea {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        mouse-cursor: MouseCursor.none;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.move || event.kind == PointerEventKind.down) {
+                root.pointer-activity();
+            }
+        }
+    }
+}
