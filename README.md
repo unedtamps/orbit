@@ -7,12 +7,6 @@
 <p align="center">A clean, Criterion-inspired cinema app and self-hosted discovery server.<br>Browse films &amp; TV shows, stream directly in a lightweight native desktop app, and optionally cache or seed what you finish.</p>
 
 <p align="center">
-  <a href="https://github.com/unedtamps/orbit/releases/latest">
-    <img src="https://img.shields.io/github/v/release/unedtamps/orbit?label=Download" alt="Latest Release">
-  </a>
-  <a href="https://github.com/unedtamps/orbit/actions/workflows/release.yml">
-    <img src="https://github.com/unedtamps/orbit/actions/workflows/release.yml/badge.svg" alt="Release Build">
-  </a>
   <a href="https://github.com/unedtamps/orbit/blob/master/LICENSE">
     <img src="https://img.shields.io/github/license/unedtamps/orbit" alt="License">
   </a>
@@ -20,40 +14,15 @@
 
 ---
 
-## Download (Desktop App)
-
-Download the latest native binary for your platform from **[GitHub Releases](https://github.com/unedtamps/orbit/releases/latest)**.
-
-| Platform | Architecture | File |
-|---|---|---|
-| **Linux** | x86_64 | `orbit-desktop-linux-amd64.tar.gz` |
-| **Linux** | ARM64 | `orbit-desktop-linux-arm64.tar.gz` |
-| **macOS** | Apple Silicon (M1–M4) | `orbit-desktop-macos-arm64.tar.gz` |
-| **macOS** | Intel | `orbit-desktop-macos-amd64.tar.gz` |
-| **Windows** | x86_64 | `orbit-desktop-windows-amd64.zip` |
-
-Verify downloads against `SHA256SUMS.txt` on the release page.
-
-### Quick install notes
-
-- **Linux:** Extract and run `./orbit-desktop`. Requires GStreamer 1.x plugins (`gstreamer1.0-plugins-base`, `gstreamer1.0-plugins-good`, `gstreamer1.0-libav`). Optional: install `ffmpeg` for automatic live remuxing of unsupported codecs.
-- **macOS:** Extract and run `./orbit-desktop` (uses built-in AVFoundation). If Gatekeeper warns about an unsigned binary, run:
-  ```bash
-  xattr -dr com.apple.quarantine ./orbit-desktop
-  ```
-- **Windows:** Unzip and run `orbit-desktop-windows-amd64.exe` (uses built-in Media Foundation).
-
----
-
 ## Features
 
 ### Orbit Desktop (`desktop/`)
-- **Native GPU UI (~18–20 MB, zero WebView, zero SQLite)** built with Go + [MyGo](https://github.com/egoist/mygo).
+- **Native GPU UI (pure Rust + Slint, zero WebView, zero Tauri)** with zero-copy OpenGL `libmpv` video playback.
 - **Editorial browsing** — Spotlight hero, archival *The Collection* marquee, **Continue Watching**, curated shelves (*Essential Classics*, *World Cinema*, *Acclaimed Series*), and an expandable **Directors** directory (`ALL` / `CLASSICS` / `CONTEMPORARY` + dynamic TMDB discovery).
-- **Smart streaming** — Automatic quality/source selection, seamless server switching inside the same quality, and resume-from-timestamp.
+- **Smart streaming** — `librqbit` BitTorrent engine with loopback HTTP Range server, automatic quality/source selection, seamless server switching, and resume-from-timestamp.
 - **TV season packs** — Play an entire season from a single batch magnet with a collapsible episode sidebar (with stills and automatic `WATCHED` badges at 100%).
-- **Subtitles & playback** — Online subtitles, drag-and-drop local `.srt`/`.vtt`/`.ass`/`.ssa` files (or file picker), live sync/size/position adjustment, and `0.25x`–`5x` playback speed.
-- **Disk cache & seeding (opt-in)** — Configurable LRU cache limit (`Off / 2 / 5 / 10 / 20 GB`), pin/save favorites, and optional qBittorrent-style seeding (off by default) that automatically pauses while you watch/leech and resumes afterward, with upload cap, stop ratio, and max active seed limits.
+- **Subtitles & playback** — Online subtitles, drag-and-drop local `.srt`/`.vtt`/`.ass`/`.ssa` files, live sync/size/position adjustment, and `0.25x`–`5x` playback speed.
+- **Disk cache & seeding (opt-in)** — Configurable LRU cache limit, pin/save favorites, and optional qBittorrent-style seeding (off by default) with upload cap, stop ratio, and max active seed limits.
 
 ### Orbit Server / API
 - Go backend serving TMDB catalog metadata, curated shelves, dynamic directors discovery, subtitles, and Jackett torrent search with SQLite caching.
@@ -125,14 +94,14 @@ The server listens on `http://localhost:9999` (API docs at `http://localhost:999
 
 ## Build Desktop from Source
 
+Requires a Rust toolchain and `libmpv` (`mpv` on Arch, `libmpv-dev libmpv2` on Debian/Ubuntu, `brew install mpv` on macOS).
+
 ```bash
 cd desktop
-CGO_ENABLED=0 go build -trimpath -tags "mygo_noinspector nowebtorrent" \
-  -ldflags "-s -w -X github.com/egoist/mygo.production=1" \
-  -o orbit-desktop .
+cargo build --release
 ```
 
-See [desktop/README.md](desktop/README.md) for development commands and tests.
+See [desktop/README.md](desktop/README.md) for requirements, run commands, architecture, and tests.
 
 ## License
 
