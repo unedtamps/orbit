@@ -35,24 +35,24 @@ services:
       - 1.1.1.1
       - 8.8.8.8
     restart: unless-stopped
-  orbit:
-    build: .
-    image: unedotamps/orbit-search:master
-    container_name: api
-    env_file:
-      - .env
-    environment:
-      - DB_PATH=/data/orbit.db
-    volumes:
-      - ./data:/data
-    ports:
-      - "9999:9999"
-    dns:
-      - 1.1.1.1
-      - 8.8.8.8
-    restart: unless-stopped
-    networks:
-      - jackett-net
+    # orbit:
+    #   build: .
+    #   image: unedotamps/orbit-search:master
+    #   container_name: api
+    #   env_file:
+    #     - .env
+    #   environment:
+    #     - DB_PATH=/data/orbit.db
+    #   volumes:
+    #     - ./data:/data
+    #   ports:
+    #     - "9999:9999"
+    #   dns:
+    #     - 1.1.1.1
+    #     - 8.8.8.8
+    #   restart: unless-stopped
+    #   networks:
+    #     - jackett-net
 networks:
   jackett-net:
     driver: bridge
