@@ -60,9 +60,6 @@ jobs:
           - os: macos-15
             label: macos-arm64
             ext: ""
-          - os: macos-15-intel
-            label: macos-amd64
-            ext: ""
           - os: windows-latest
             label: windows-amd64
             ext: ".exe"
